@@ -198,6 +198,81 @@ class SeedDemoTests(TestCase):
         self.assertEqual(res_susp_gg.status_code, 200)
         self.assertEqual(res_susp_gg.json()['data']['user']['academic_status'], 'suspended')
 
+    def test_skips_sample_requests_for_configured_emails(self):
+        call_command('bootstrap_production', stdout=StringIO())
+        self.seed(
+            DEMO_STUDENT_EMAILS='haud17022005@gmail.com,23110315@st.vju.ac.vn,demo.keep@gmail.com',
+            DEMO_NO_SAMPLE_REQUESTS_EMAILS='haud17022005@gmail.com,23110315@st.vju.ac.vn',
+        )
+        self.assertEqual(Request.objects.filter(user__email='haud17022005@gmail.com').count(), 0)
+        self.assertEqual(Request.objects.filter(user__email='23110315@st.vju.ac.vn').count(), 0)
+        self.assertEqual(Notification.objects.filter(user__email='haud17022005@gmail.com').count(), 0)
+        self.assertEqual(Notification.objects.filter(user__email='23110315@st.vju.ac.vn').count(), 0)
+        self.assertEqual(Request.objects.filter(user__email='demo.keep@gmail.com').count(), 20)
+        self.assertEqual(Notification.objects.filter(user__email='demo.keep@gmail.com').count(), 3)
+
+
+class ResetStudentDataTests(TestCase):
+    def test_reset_student_data_dry_run_and_clean_execution(self):
+        call_command('bootstrap_production', stdout=StringIO())
+        with patch.dict('os.environ', {
+            'SEED_DEMO': 'True',
+            'DEMO_PASSWORD': 'demo-password-123',
+            'DEMO_STUDENT_EMAILS': 'haud17022005@gmail.com,23110315@st.vju.ac.vn,other.student@gmail.com',
+        }):
+            call_command('seed_demo', stdout=StringIO())
+
+        sv1 = User.objects.get(email='haud17022005@gmail.com')
+        sv2 = User.objects.get(email='23110315@st.vju.ac.vn')
+        other = User.objects.get(email='other.student@gmail.com')
+        staff = User.objects.get(email='demo.chuyenvien@vju.ac.vn')
+
+        # Giả lập trạng thái cần reset + thông báo phía cán bộ gắn với đơn của sv1 + LoginAttempt
+        sv1.account_status = 'locked'
+        sv1.save(update_fields=['account_status'])
+        sv1.student_registry.academic_status = 'suspended'
+        sv1.student_registry.save(update_fields=['academic_status'])
+        sv1_req = Request.objects.filter(user=sv1).first()
+        Notification.objects.create(
+            user=staff, request=sv1_req, title='Đơn mới của sv1', message='Test orphan notification',
+        )
+        LoginAttempt.objects.create(email='haud17022005@gmail.com', failed_count=3, last_failed_at=timezone.now())
+
+        # 1. Chạy --dry-run không được xóa dữ liệu
+        call_command(
+            'reset_student_data',
+            emails=['haud17022005@gmail.com', '23110315@st.vju.ac.vn'],
+            dry_run=True,
+            stdout=StringIO(),
+        )
+        self.assertEqual(Request.objects.filter(user=sv1).count(), 20)
+        self.assertEqual(Request.objects.filter(user=sv2).count(), 20)
+
+        # 2. Chạy xóa thật (gồm cả email staff để kiểm tra bỏ qua an toàn)
+        call_command(
+            'reset_student_data',
+            emails=['haud17022005@gmail.com,23110315@st.vju.ac.vn', 'demo.chuyenvien@vju.ac.vn'],
+            stdout=StringIO(),
+        )
+
+        # Tài khoản 2 SV vẫn giữ nguyên và đã reset về active
+        sv1.refresh_from_db()
+        sv1.student_registry.refresh_from_db()
+        self.assertEqual(sv1.account_status, 'active')
+        self.assertEqual(sv1.student_registry.academic_status, 'active')
+        self.assertTrue(User.objects.filter(email='23110315@st.vju.ac.vn').exists())
+
+        # Toàn bộ đơn, thông báo (kể cả thông báo ở hộp thư staff về đơn sv1) và LoginAttempt đã sạch
+        self.assertEqual(Request.objects.filter(user__in=[sv1, sv2]).count(), 0)
+        self.assertEqual(Notification.objects.filter(user__in=[sv1, sv2]).count(), 0)
+        self.assertFalse(Notification.objects.filter(user=staff, title='Đơn mới của sv1').exists())
+        self.assertFalse(LoginAttempt.objects.filter(email='haud17022005@gmail.com').exists())
+
+        # Sinh viên khác và cán bộ không bị ảnh hưởng
+        self.assertEqual(Request.objects.filter(user=other).count(), 20)
+        self.assertGreater(Notification.objects.filter(user=other).count(), 0)
+        self.assertGreater(Notification.objects.filter(user=staff).count(), 0)
+
 
 @override_settings(DEBUG=True)
 class SeedModule1Tests(TestCase):

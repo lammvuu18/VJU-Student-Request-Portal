@@ -65,14 +65,20 @@ class Command(BaseCommand):
         student_emails = [
             email.strip().lower() for email in os.getenv('DEMO_STUDENT_EMAILS', '').split(',') if email.strip()
         ]
+        skip_sample_emails = {
+            email.strip().lower()
+            for email in os.getenv('DEMO_NO_SAMPLE_REQUESTS_EMAILS', '').split(',')
+            if email.strip()
+        }
 
         with transaction.atomic():
             staff = self._seed_staff(password)
             students = self._seed_students(student_emails)
+            students_with_samples = [s for s in students if s.email.lower() not in skip_sample_emails]
             status_students = self._seed_status_students(password)
             created = self._seed_notifications(staff, STAFF_NOTIFICATIONS)
-            created += self._seed_notifications(students, STUDENT_NOTIFICATIONS)
-            req_created = self._seed_demo_requests(students, staff)
+            created += self._seed_notifications(students_with_samples, STUDENT_NOTIFICATIONS)
+            req_created = self._seed_demo_requests(students_with_samples, staff)
             self._reconcile_demo_requests(staff)
 
         for user in staff + students + status_students:
