@@ -69,7 +69,9 @@ urlpatterns = [
 
     # Module 7: Admin Management & Dashboard
     path('admin/procedures', admin_views.admin_procedures_collection_view, name='admin_procedures_collection'),
+    path('admin/procedures/template', admin_views.admin_upload_procedure_template_view, name='admin_upload_procedure_template_new'),
     path('admin/procedures/<int:type_id>', admin_views.admin_procedure_detail_view, name='admin_procedure_detail'),
+    path('admin/procedures/<int:type_id>/template', admin_views.admin_upload_procedure_template_view, name='admin_upload_procedure_template'),
     path('admin/users/import-students', admin_views.admin_import_students_view, name='admin_import_students'),
     path('admin/users', admin_views.admin_users_collection_view, name='admin_users_collection'),
     path('admin/users/<int:user_id>', admin_views.admin_user_detail_view, name='admin_user_detail'),

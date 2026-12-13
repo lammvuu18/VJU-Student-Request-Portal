@@ -252,15 +252,16 @@ class Module2InternshipReferralTests(TestCase):
             Notification.objects.filter(user=self.sv_a, request=req, message__icontains=note_text).exists()
         )
 
-        # Sau khi SV nộp bổ sung giấy xác nhận từ Khoa, CV có thể duyệt bình thường
-        sub_supp = self.client.post(
-            f"/api/requests/{req_id}/supplements",
-            data={
-                "attachments[0][config_id]": "3",
-                "attachments[0][file]": make_pdf_file("xac_nhan_khoa.pdf"),
-            },
-            **self.auth(self.sv_a),
-        )
+        # Sau khi SV nộp bổ sung giấy xác nhận từ Khoa (trong hạn 5 ngày), CV có thể duyệt bình thường
+        with patch("django.utils.timezone.now", return_value=now_time + timedelta(days=1)):
+            sub_supp = self.client.post(
+                f"/api/requests/{req_id}/supplements",
+                data={
+                    "attachments[0][config_id]": "3",
+                    "attachments[0][file]": make_pdf_file("xac_nhan_khoa.pdf"),
+                },
+                **self.auth(self.sv_a),
+            )
         self.assertEqual(sub_supp.status_code, 200)
         approve_after_supp = self.put_json(
             f"/api/staff/requests/{req_id}/approve",
@@ -349,3 +350,45 @@ class Module2InternshipReferralTests(TestCase):
         )
         self.assertEqual(grad_approve.status_code, 422)
         self.assertEqual(grad_approve.json()["error"]["code"], "STUDENT_NOT_ELIGIBLE")
+
+    def test_2_6_internship_allows_different_companies_blocks_same_company(self):
+        """TC_M2_002: Nộp GT thực tập cho DN khác (Viettel) thành công, nộp trùng DN (FPT Software) bị chặn 409"""
+        res_fpt = self.submit_internship_request(
+            user=self.sv_a,
+            form_data={
+                "company_name": "FPT Software",
+                "company_address": "Hà Nội",
+                "internship_from": "2027-01-15",
+                "internship_to": "2027-04-15",
+                "course_name": "Thực tập doanh nghiệp",
+            },
+        )
+        self.assertEqual(res_fpt.status_code, 201)
+
+        # Bước 2: Nộp đơn mới cho Viettel (khác doanh nghiệp) -> 201
+        res_viettel = self.submit_internship_request(
+            user=self.sv_a,
+            form_data={
+                "company_name": "Viettel",
+                "company_address": "Hà Nội",
+                "internship_from": "2027-01-15",
+                "internship_to": "2027-04-15",
+                "course_name": "Thực tập doanh nghiệp",
+            },
+        )
+        self.assertEqual(res_viettel.status_code, 201)
+
+        # Bước 3: Nộp lại cho FPT Software (trùng DN đang xử lý) -> 409 DUPLICATE_REQUEST
+        res_fpt_dup = self.submit_internship_request(
+            user=self.sv_a,
+            form_data={
+                "company_name": "fpt software",
+                "company_address": "Hà Nội",
+                "internship_from": "2027-01-15",
+                "internship_to": "2027-04-15",
+                "course_name": "Thực tập doanh nghiệp",
+            },
+        )
+        self.assertEqual(res_fpt_dup.status_code, 409)
+        self.assertEqual(res_fpt_dup.json()["error"]["code"], "DUPLICATE_REQUEST")
+        self.assertIn("đang xử lý", res_fpt_dup.json()["error"]["message"])

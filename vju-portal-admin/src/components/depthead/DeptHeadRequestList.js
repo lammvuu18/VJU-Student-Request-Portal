@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { useInbox, INBOX_STATUS_LABELS, CLOSED_STATUS_LABELS } from '../staff/useInbox';
+import { useInbox, compareBySlaUrgency, INBOX_STATUS_LABELS, CLOSED_STATUS_LABELS } from '../staff/useInbox';
 import './DeptHeadPages.css';
 
 const WAITING_ASSIGN = 'Chờ phân công';
@@ -41,7 +41,7 @@ function DeptHeadRequestList() {
   const [selectedSpecialist, setSelectedSpecialist] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterProcedure, setFilterProcedure] = useState('');
-  const [sortDate, setSortDate] = useState('newest');
+  const [sortDate, setSortDate] = useState('sla_asc');
   const [searchTerm, setSearchTerm] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
@@ -165,6 +165,7 @@ function DeptHeadRequestList() {
   });
 
   const sortedRequests = [...filteredRequests].sort((a, b) => {
+    if (sortDate === 'sla_asc') return compareBySlaUrgency(a, b);
     const diff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     return sortDate === 'oldest' ? diff : -diff;
   });
@@ -315,12 +316,19 @@ function DeptHeadRequestList() {
                 setOpenProcedureDropdown(false);
               }}
             >
-              <div>{sortDate === 'newest' ? 'Mới nhất' : 'Cũ nhất'}</div>
+              <div>
+                {sortDate === 'sla_asc'
+                  ? 'Hạn SLA ít nhất'
+                  : sortDate === 'oldest'
+                    ? 'Cũ nhất'
+                    : 'Mới nhất'}
+              </div>
               <div>▾</div>
             </div>
             {openDateDropdown && (
               <div className="depthead-filter-dropdown-menu">
                 {[
+                  { label: 'Hạn SLA ít nhất', val: 'sla_asc' },
                   { label: 'Mới nhất', val: 'newest' },
                   { label: 'Cũ nhất', val: 'oldest' },
                 ].map((item) => (

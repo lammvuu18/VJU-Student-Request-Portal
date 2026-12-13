@@ -52,13 +52,15 @@ import PrincipalDecisionDetail from './components/principal/PrincipalDecisionDet
 import ProcedureList from './features/admin/procedures/ProcedureList';
 import ProcedureEdit from './features/admin/procedures/ProcedureEdit';
 import AccountManagement from './features/admin/accounts/AccountManagement';
+import AdminDashboard from './features/admin/dashboard/AdminDashboard';
+import HolidayManagement from './features/admin/holidays/HolidayManagement';
 
 // Import user data
 import { users } from './data/mockData';
 
 // Sidebar configs per role
 const studentSidebar = [
-  { label: 'Yêu cầu của tôi', path: '/student/dashboard' },
+  { label: 'Tổng quan', path: '/student/dashboard' },
   { label: 'Danh mục thủ tục', path: '/student/procedures' },
   { label: 'Hồ sơ cá nhân', path: '/student/profile' },
 ];
@@ -75,7 +77,7 @@ const staffSidebar = [
 ];
 
 const principalSidebar = [
-  { label: 'Danh sách quyết định', path: '/principal/decisions' },
+  { label: 'Tất cả quyết định', path: '/principal/decisions' },
 ];
 
 function App() {
@@ -216,8 +218,12 @@ function App() {
         >
           <Route index element={<Navigate to="procedures" replace />} />
           <Route path="procedures" element={<ProcedureList />} />
+          <Route path="procedures/new" element={<ProcedureEdit />} />
           <Route path="procedures/edit" element={<ProcedureEdit />} />
+          <Route path="procedures/edit/:id" element={<ProcedureEdit />} />
           <Route path="accounts" element={<AccountManagement />} />
+          <Route path="dashboard" element={<AdminDashboard />} />
+          <Route path="holidays" element={<HolidayManagement />} />
         </Route>
 
         {/* Default redirect */}

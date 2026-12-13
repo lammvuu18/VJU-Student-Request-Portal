@@ -79,6 +79,7 @@ class Command(BaseCommand):
             created = self._seed_notifications(staff, STAFF_NOTIFICATIONS)
             created += self._seed_notifications(students_with_samples, STUDENT_NOTIFICATIONS)
             req_created = self._seed_demo_requests(students_with_samples, staff)
+            req_created += self._seed_dismissed_history_requests(status_students, staff)
             self._reconcile_demo_requests(staff)
 
         for user in staff + students + status_students:
@@ -115,11 +116,34 @@ class Command(BaseCommand):
                 continue
 
             registry = StudentRegistry.objects.filter(email=email).first()
+            inferred_mssv = self._extract_mssv_from_email(email)
             if not registry:
-                registry = StudentRegistry.objects.create(
-                    email=email, mssv=self._next_demo_mssv(), full_name=f'Sinh viên Demo ({email.split("@")[0]})',
-                    class_name='DEMO', cohort='K2022', major='Khoa học Máy tính', academic_status='active',
+                mssv = (
+                    inferred_mssv
+                    if inferred_mssv and not StudentRegistry.objects.filter(mssv=inferred_mssv).exists()
+                    else self._next_demo_mssv()
                 )
+                cohort = self._infer_cohort_from_mssv(mssv)
+                registry = StudentRegistry.objects.create(
+                    email=email, mssv=mssv, full_name=f'Sinh viên Demo ({email.split("@")[0]})',
+                    class_name='DEMO', cohort=cohort, major='Khoa học Máy tính', academic_status='active',
+                )
+            elif (
+                inferred_mssv
+                and registry.mssv != inferred_mssv
+                and registry.mssv.startswith('DEMO')
+                and not StudentRegistry.objects.filter(mssv=inferred_mssv).exclude(pk=registry.pk).exists()
+            ):
+                # Cap nhat lai MSSV that cho cac tai khoan @st.vju.ac.vn da tung duoc seed bang ma DEMOxxx
+                old_mssv = registry.mssv
+                registry.mssv = inferred_mssv
+                update_fields = ['mssv']
+                if registry.class_name == 'DEMO' and registry.cohort == 'K2022':
+                    registry.cohort = self._infer_cohort_from_mssv(inferred_mssv)
+                    update_fields.append('cohort')
+                registry.save(update_fields=update_fields)
+                self._migrate_demo_request_mssv(email, old_mssv, inferred_mssv)
+
             user, _ = User.objects.get_or_create(
                 email=email,
                 defaults={
@@ -127,6 +151,9 @@ class Command(BaseCommand):
                     'student_registry': registry, 'account_status': 'active',
                 },
             )
+            if user.student_registry_id != registry.registry_id:
+                user.student_registry = registry
+                user.save(update_fields=['student_registry'])
             students.append(user)
         return students
 
@@ -157,6 +184,35 @@ class Command(BaseCommand):
             user.save(update_fields=['password'])
             status_users.append(user)
         return status_users
+
+    def _extract_mssv_from_email(self, email):
+        local_part, _, domain = email.partition('@')
+        if domain == 'st.vju.ac.vn' and local_part.isdigit() and 6 <= len(local_part) <= 20:
+            return local_part
+        return None
+
+    def _infer_cohort_from_mssv(self, mssv):
+        if mssv and len(mssv) >= 6 and mssv[:2].isdigit():
+            yy = int(mssv[:2])
+            if 15 <= yy <= 35:
+                return f'K20{yy:02d}'
+        return 'K2022'
+
+    def _migrate_demo_request_mssv(self, email, old_mssv, new_mssv):
+        old_prefix = f'DEMO-{old_mssv}-'
+        for req in Request.objects.filter(user__email=email):
+            updated_fields = []
+            if req.request_code.startswith(old_prefix):
+                suffix = req.request_code[len(old_prefix):]
+                new_code = f'DEMO-{new_mssv}-{suffix}'[:30]
+                if not Request.objects.filter(request_code=new_code).exclude(pk=req.pk).exists():
+                    req.request_code = new_code
+                    updated_fields.append('request_code')
+            if isinstance(req.form_data, dict) and req.form_data.get('mssv') == old_mssv:
+                req.form_data = {**req.form_data, 'mssv': new_mssv}
+                updated_fields.append('form_data')
+            if updated_fields:
+                req.save(update_fields=updated_fields)
 
     def _next_demo_mssv(self):
         number = 1
@@ -293,6 +349,77 @@ class Command(BaseCommand):
                     action='SUBMIT',
                     note='Hồ sơ mẫu demo được tạo tự động.',
                     status_after=internal_status,
+                )
+        return created_count
+
+    def _seed_dismissed_history_requests(self, status_students, staff):
+        """
+        Đảm bảo tài khoản dismissed@vju.ac.vn luôn có sẵn lịch sử đơn cũ để test TC_AUTH_004
+        (xem lại lịch sử yêu cầu trước khi bị buộc thôi học).
+        """
+        dismissed_user = next((u for u in status_students if u.email == 'dismissed@vju.ac.vn'), None)
+        if not dismissed_user:
+            return 0
+        procedures = {p.name: p for p in ProcedureType.objects.filter(is_active=True)}
+        if not procedures:
+            return 0
+
+        fallback_proc = next(iter(procedures.values()))
+        demo_team = self._demo_team_by_department(staff)
+        now = timezone.now()
+        mssv = dismissed_user.student_registry.mssv if dismissed_user.student_registry_id else '21CS902'
+
+        history_specs = [
+            (
+                'DEMO-DISMISSED-01',
+                'Giấy xác nhận sinh viên',
+                'Đã xử lý',
+                'Đã xử lý',
+                {'purpose': 'Vay vốn', 'result_preference': 'Bản điện tử'},
+            ),
+            (
+                'DEMO-DISMISSED-02',
+                'Giấy giới thiệu thực tập',
+                'Từ chối',
+                'Từ chối',
+                {'company_name': 'FPT Software', 'result_preference': 'Bản cứng', 'course_name': 'Thực tập doanh nghiệp'},
+            ),
+        ]
+
+        created_count = 0
+        for code, proc_name, st, ist, extra in history_specs:
+            proc = procedures.get(proc_name, fallback_proc)
+            demo_cv, demo_tp = demo_team.get(proc.department_id, (None, None))
+            req_obj, created = Request.objects.get_or_create(
+                request_code=code,
+                defaults={
+                    'user': dismissed_user,
+                    'procedure_type': proc,
+                    'status': st,
+                    'internal_status': ist,
+                    'assigned_by': demo_tp,
+                    'assigned_staff': demo_cv,
+                    'assigned_at': now - timedelta(days=10),
+                    'form_data': {
+                        'full_name': dismissed_user.full_name,
+                        'mssv': mssv,
+                        'email': dismissed_user.email,
+                        **extra,
+                    },
+                    'purpose': extra.get('purpose'),
+                    'result_preference': extra.get('result_preference', 'Bản điện tử'),
+                    'sla_deadline': now - timedelta(days=5),
+                    'is_draft': False,
+                },
+            )
+            if created:
+                created_count += 1
+                StateAuditLog.objects.create(
+                    request=req_obj,
+                    performed_by=dismissed_user,
+                    action='submit',
+                    note='Hồ sơ lịch sử nộp trước khi chuyển trạng thái buộc thôi học.',
+                    status_after=ist,
                 )
         return created_count
 

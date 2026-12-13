@@ -232,7 +232,7 @@ function PrincipalDecisionList() {
       {/* Main Card */}
       <div className="principal-card">
         {/* Card Section Header */}
-        <div className="principal-card-title">Danh sách quyết định</div>
+        <div className="principal-card-title">Tất cả quyết định</div>
 
         <div style={{ alignSelf: 'stretch', height: 16 }} />
 

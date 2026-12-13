@@ -1,11 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { users } from '../../data/mockData';
-import { authApi } from '../../services/api';
+import { authApi, getCurrentUser } from '../../services/api';
 import './StudentPages.css';
 
 function StudentProfile() {
-  const fallback = users?.student || {};
-  const [profile, setProfile] = useState(fallback);
+  const [profile, setProfile] = useState(() => getCurrentUser() || {});
 
   useEffect(() => {
     let isMounted = true;
@@ -25,12 +23,12 @@ function StudentProfile() {
     };
   }, []);
 
-  const fullName = profile.full_name || profile.name || fallback.name || 'Nguyễn Minh Anh';
-  const studentCode = profile.mssv || '21CS001';
-  const email = profile.email || 'minhanh@st.vju.ac.vn';
-  const className = profile.class_name || profile.lop || 'QH-2023-I/CQ-M-CLC';
-  const cohort = profile.cohort || profile.khoa || 'QH-2023';
-  const major = profile.major || profile.nganh || 'Khoa học máy tính';
+  const fullName = profile.full_name || profile.name || '—';
+  const studentCode = profile.mssv || '—';
+  const email = profile.email || '—';
+  const className = profile.class_name || profile.lop || '—';
+  const cohort = profile.cohort || profile.khoa || '—';
+  const major = profile.major || profile.nganh || '—';
 
   // Map academic_status to display label & style
   const academicStatus = profile.academic_status || 'active';

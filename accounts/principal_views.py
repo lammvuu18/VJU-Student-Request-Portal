@@ -10,7 +10,7 @@ from .notification_views import _format_datetime
 from .refund_service import STATUS_WAITING_BANK, payout_to_dict, start_refund_payout
 from .services import (
     AcademicMSService, MockSmartCAService, build_qr_code_data,
-    generate_decision_pdf, generate_verification_code, procedure_kind,
+    compute_sub_sla_metrics, generate_decision_pdf, generate_verification_code, procedure_kind,
 )
 
 
@@ -90,7 +90,8 @@ def principal_pending_signatures_view(request):
             submitted_by = f"Trưởng phòng {dept_name}".strip()
             submitted_at = _format_datetime(r.updated_at)
 
-        sub_sla_deadline = _format_datetime(r.sla_deadline)
+        sub_sla = compute_sub_sla_metrics(r)
+        sub_sla_deadline = _format_datetime(sub_sla["deadline"] or r.sla_deadline)
 
         # Result preview url
         result_obj = Result.objects.filter(request=r).first()

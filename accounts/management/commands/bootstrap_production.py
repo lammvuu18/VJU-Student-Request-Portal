@@ -167,6 +167,126 @@ class Command(BaseCommand):
                         procedure_type=procedure, item_name=item_name, is_required=required,
                         allowed_formats=FORMATS, max_size_mb=5, display_order=order,
                     )
+        created_count += self._seed_alumni_catalog()
+        return created_count
+
+    def _seed_alumni_catalog(self):
+        """
+        Nạp danh mục các thủ tục dành cho Cựu sinh viên (academic_status = graduated):
+        - Cấp giấy chứng nhận tốt nghiệp
+        - Cấp lại bảng điểm
+        - Cấp bản sao văn bằng
+        """
+        pdt = Department.objects.get(code='PDT')
+        base_fields = [
+            ('Họ tên', 'full_name', 'text', True, None, 'student.full_name', None, 1),
+            ('MSSV', 'mssv', 'text', True, None, 'student.mssv', None, 2),
+            ('Khóa', 'cohort', 'text', True, None, 'student.cohort', None, 3),
+            ('Ngành', 'major', 'text', True, None, 'student.major', None, 4),
+            ('Email', 'email', 'text', True, None, 'student.email', None, 5),
+        ]
+        alumni_specs = [
+            (
+                'Cấp giấy chứng nhận tốt nghiệp',
+                'Cấp giấy chứng nhận đã tốt nghiệp cho cựu sinh viên VJU (phục vụ xin việc, du học, học lên cao học).',
+                3,
+                base_fields + [
+                    ('Mục đích xin cấp', 'purpose', 'dropdown', True, 'Chọn mục đích', None,
+                     ['Xin việc', 'Du học', 'Học lên cao học', 'Lưu trữ cá nhân', 'Khác'], 6),
+                    ('Hình thức nhận kết quả', 'result_preference', 'radio', True, None, None,
+                     ['Bản điện tử', 'Bản cứng', 'Cả hai'], 7),
+                    ('Số lượng bản', 'quantity', 'number', True, 'Nhập số bản cần cấp (VD: 1)', None, None, 8),
+                ],
+                [('Bản sao CCCD / Hộ chiếu', False, 1)],
+            ),
+            (
+                'Cấp lại bảng điểm',
+                'Cấp lại bảng điểm toàn khóa cho cựu sinh viên (bản tiếng Việt, tiếng Anh hoặc song ngữ).',
+                3,
+                base_fields + [
+                    ('Ngôn ngữ bảng điểm', 'language', 'dropdown', True, 'Chọn ngôn ngữ', None,
+                     ['Tiếng Việt', 'Tiếng Anh', 'Song ngữ'], 6),
+                    ('Mục đích xin cấp', 'purpose', 'dropdown', True, 'Chọn mục đích', None,
+                     ['Xin việc', 'Du học', 'Học lên cao học', 'Lưu trữ cá nhân', 'Khác'], 7),
+                    ('Hình thức nhận kết quả', 'result_preference', 'radio', True, None, None,
+                     ['Bản điện tử', 'Bản cứng', 'Cả hai'], 8),
+                    ('Số lượng bản', 'quantity', 'number', True, 'Nhập số bản cần cấp (VD: 2)', None, None, 9),
+                ],
+                [('Bản sao CCCD / Hộ chiếu', False, 1)],
+            ),
+            (
+                'Cấp bản sao văn bằng',
+                'Cấp bản sao văn bằng tốt nghiệp từ sổ gốc cho cựu sinh viên VJU.',
+                5,
+                base_fields + [
+                    ('Loại văn bằng', 'diploma_type', 'dropdown', True, 'Chọn loại văn bằng', None,
+                     ['Bằng Cử nhân', 'Bằng Kỹ sư', 'Bằng Thạc sĩ'], 6),
+                    ('Năm tốt nghiệp', 'graduation_year', 'text', True, 'VD: 2025', None, None, 7),
+                    ('Mục đích xin cấp', 'purpose', 'dropdown', True, 'Chọn mục đích', None,
+                     ['Xin việc', 'Du học', 'Bổ sung hồ sơ', 'Lưu trữ cá nhân', 'Khác'], 8),
+                    ('Hình thức nhận kết quả', 'result_preference', 'radio', True, None, None,
+                     ['Bản cứng', 'Cả hai'], 9),
+                    ('Số lượng bản sao', 'quantity', 'number', True, 'Nhập số bản sao (VD: 2)', None, None, 10),
+                ],
+                [('Bản sao CCCD / Hộ chiếu', False, 1)],
+            ),
+        ]
+
+        created_count = 0
+        for name, desc, sla, fields, attachments in alumni_specs:
+            procedure, created = ProcedureType.objects.get_or_create(
+                name=name,
+                defaults={
+                    'description': desc,
+                    'department': pdt,
+                    'sla_total_days': sla,
+                    'approval_levels': 1,
+                    'result_type': 'PDF',
+                    'is_fee_required': False,
+                    'fee_amount': 0,
+                    'allow_active': False,
+                    'allow_graduated': True,
+                    'is_active': True,
+                },
+            )
+            if not created:
+                updated_fields = []
+                if not procedure.allow_graduated:
+                    procedure.allow_graduated = True
+                    updated_fields.append('allow_graduated')
+                if procedure.allow_active:
+                    procedure.allow_active = False
+                    updated_fields.append('allow_active')
+                if updated_fields:
+                    procedure.save(update_fields=updated_fields)
+            else:
+                created_count += 1
+
+            for field_name, key, data_type, required, placeholder, auto_fill, opts, order in fields:
+                FormField.objects.get_or_create(
+                    procedure_type=procedure,
+                    field_key=key,
+                    defaults={
+                        'field_name': field_name,
+                        'data_type': data_type,
+                        'is_required': required,
+                        'placeholder': placeholder,
+                        'auto_fill_field': auto_fill,
+                        'dropdown_options': opts,
+                        'display_order': order,
+                    },
+                )
+            for item_name, required, order in attachments:
+                AttachmentConfig.objects.get_or_create(
+                    procedure_type=procedure,
+                    item_name=item_name,
+                    defaults={
+                        'is_required': required,
+                        'allowed_formats': FORMATS,
+                        'max_size_mb': 5,
+                        'display_order': order,
+                    },
+                )
         return created_count
 
     def _sync_tuition_procedure(self, procedure, type_id, dept_code, levels):

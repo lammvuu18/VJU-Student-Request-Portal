@@ -172,18 +172,35 @@ class SeedDemoTests(TestCase):
         self.assertEqual(res_alumni_gg.status_code, 200)
         self.assertEqual(res_alumni_gg.json()['data']['user']['academic_status'], 'graduated')
 
-        # 2. Sinh viên buộc thôi học (dismissed@vju.ac.vn) bị chặn 403 ACCOUNT_DISMISSED
+        # 2. Sinh viên buộc thôi học (dismissed@vju.ac.vn) đăng nhập được để xem lịch sử nhưng bị chặn nộp đơn mới (TC_AUTH_004)
+        call_command('bootstrap_production', stdout=StringIO())
+        self.seed()
+
         res_dismissed_pw = self.login('dismissed@vju.ac.vn', 'demo-password-123')
-        self.assertEqual(res_dismissed_pw.status_code, 403)
-        self.assertEqual(res_dismissed_pw.json()['error']['code'], 'ACCOUNT_DISMISSED')
+        self.assertEqual(res_dismissed_pw.status_code, 200)
+        self.assertEqual(res_dismissed_pw.json()['data']['user']['academic_status'], 'dismissed')
 
         res_dismissed_gg = self.client.post(
             '/api/auth/google',
             data=json.dumps({'google_token': 'dismissed@vju.ac.vn'}),
             content_type='application/json',
         )
-        self.assertEqual(res_dismissed_gg.status_code, 403)
-        self.assertEqual(res_dismissed_gg.json()['error']['code'], 'ACCOUNT_DISMISSED')
+        self.assertEqual(res_dismissed_gg.status_code, 200)
+        self.assertEqual(res_dismissed_gg.json()['data']['user']['academic_status'], 'dismissed')
+
+        dismissed_headers = {'HTTP_AUTHORIZATION': f"Bearer {res_dismissed_pw.json()['data']['access_token']}"}
+        history_res = self.client.get('/api/requests', **dismissed_headers)
+        self.assertEqual(history_res.status_code, 200)
+        self.assertGreaterEqual(len(history_res.json()['data']), 1)
+
+        submit_res = self.client.post(
+            '/api/requests',
+            data=json.dumps({'type_id': 1, 'form_data': {'purpose': 'Vay vốn'}}),
+            content_type='application/json',
+            **dismissed_headers,
+        )
+        self.assertEqual(submit_res.status_code, 403)
+        self.assertEqual(submit_res.json()['error']['code'], 'ACCOUNT_DISMISSED')
 
         # 3. Sinh viên bảo lưu (suspended@st.vju.ac.vn) đăng nhập được với academic_status = suspended
         res_susp_pw = self.login('suspended@st.vju.ac.vn', 'demo-password-123')
@@ -210,6 +227,107 @@ class SeedDemoTests(TestCase):
         self.assertEqual(Notification.objects.filter(user__email='23110315@st.vju.ac.vn').count(), 0)
         self.assertEqual(Request.objects.filter(user__email='demo.keep@gmail.com').count(), 20)
         self.assertEqual(Notification.objects.filter(user__email='demo.keep@gmail.com').count(), 3)
+
+    def test_extracts_real_mssv_from_vju_student_email_and_migrates_legacy_demo_mssv(self):
+        # 1. Tạo mới tài khoản @st.vju.ac.vn có tiền tố số -> lấy đúng MSSV từ email
+        self.seed(DEMO_STUDENT_EMAILS='23110315@st.vju.ac.vn')
+        reg = StudentRegistry.objects.get(email='23110315@st.vju.ac.vn')
+        self.assertEqual(reg.mssv, '23110315')
+        self.assertEqual(reg.cohort, 'K2023')
+
+        res = self.client.post(
+            '/api/auth/google',
+            data=json.dumps({'google_token': '23110315@st.vju.ac.vn'}),
+            content_type='application/json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['data']['user']['mssv'], '23110315')
+
+        # 2. Tài khoản cũ đang bị gắn mã DEMOxxx -> seed_demo tự động cập nhật về MSSV thật
+        legacy_reg = StudentRegistry.objects.create(
+            email='23110185@st.vju.ac.vn',
+            mssv='DEMO099',
+            full_name='Sinh viên Demo (23110185)',
+            class_name='DEMO',
+            cohort='K2022',
+            major='Khoa học Máy tính',
+            academic_status='active',
+        )
+        self.seed(DEMO_STUDENT_EMAILS='23110185@st.vju.ac.vn')
+        legacy_reg.refresh_from_db()
+        self.assertEqual(legacy_reg.mssv, '23110185')
+        self.assertEqual(legacy_reg.cohort, 'K2023')
+
+    def test_alumni_only_sees_post_graduation_procedures_and_blocked_from_in_school(self):
+        call_command('bootstrap_production', stdout=StringIO())
+        self.seed(DEMO_STUDENT_EMAILS='23110315@st.vju.ac.vn')
+
+        alumni_login = self.login('alumni@vju.ac.vn', 'demo-password-123')
+        self.assertEqual(alumni_login.status_code, 200)
+        alumni_token = alumni_login.json()['data']['access_token']
+        alumni_headers = {'HTTP_AUTHORIZATION': f'Bearer {alumni_token}'}
+
+        # 1. Cựu sinh viên chỉ thấy đúng 3 thủ tục sau tốt nghiệp
+        cat_res = self.client.get('/api/procedures', **alumni_headers)
+        self.assertEqual(cat_res.status_code, 200)
+        alumni_proc_names = {
+            p['name']
+            for g in cat_res.json()['data']
+            for p in g['procedures']
+        }
+        self.assertEqual(
+            alumni_proc_names,
+            {
+                'Cấp giấy chứng nhận tốt nghiệp',
+                'Cấp lại bảng điểm',
+                'Cấp bản sao văn bằng',
+            },
+        )
+
+        # 2. Cựu sinh viên không xem/nộp được Bảo lưu kết quả học tập
+        bao_luu = ProcedureType.objects.get(name='Bảo lưu kết quả học tập')
+        detail_blocked = self.client.get(f'/api/procedures/{bao_luu.type_id}', **alumni_headers)
+        self.assertEqual(detail_blocked.status_code, 403)
+        self.assertEqual(detail_blocked.json()['error']['code'], 'PROCEDURE_NOT_ELIGIBLE')
+
+        submit_blocked = self.client.post(
+            '/api/requests',
+            data=json.dumps({'type_id': bao_luu.type_id, 'form_data': {'reason': 'Test'}}),
+            content_type='application/json',
+            **alumni_headers,
+        )
+        self.assertEqual(submit_blocked.status_code, 403)
+        self.assertEqual(submit_blocked.json()['error']['code'], 'PROCEDURE_NOT_ELIGIBLE')
+
+        # 3. Cựu sinh viên nộp được đơn Cấp giấy chứng nhận tốt nghiệp
+        grad_cert = ProcedureType.objects.get(name='Cấp giấy chứng nhận tốt nghiệp')
+        submit_ok = self.client.post(
+            '/api/requests',
+            data=json.dumps({
+                'type_id': grad_cert.type_id,
+                'form_data': {'purpose': 'Xin việc', 'result_preference': 'Bản điện tử', 'quantity': 1},
+            }),
+            content_type='application/json',
+            **alumni_headers,
+        )
+        self.assertEqual(submit_ok.status_code, 201)
+
+        # 4. Sinh viên đang học (active) không bị lẫn 3 thủ tục sau tốt nghiệp
+        sv_login = self.client.post(
+            '/api/auth/google',
+            data=json.dumps({'google_token': '23110315@st.vju.ac.vn'}),
+            content_type='application/json',
+        )
+        sv_headers = {'HTTP_AUTHORIZATION': f"Bearer {sv_login.json()['data']['access_token']}"}
+        sv_cat = self.client.get('/api/procedures', **sv_headers)
+        sv_proc_names = {
+            p['name']
+            for g in sv_cat.json()['data']
+            for p in g['procedures']
+        }
+        self.assertIn('Bảo lưu kết quả học tập', sv_proc_names)
+        self.assertNotIn('Cấp giấy chứng nhận tốt nghiệp', sv_proc_names)
+        self.assertNotIn('Cấp bản sao văn bằng', sv_proc_names)
 
 
 class ResetStudentDataTests(TestCase):

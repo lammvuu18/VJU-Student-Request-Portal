@@ -27,7 +27,7 @@ from .payment_service import (
 )
 from .services import (
     AcademicMSService, ExternalServiceError, FinanceMSService, calculate_sla_deadline,
-    ensure_result_pdf, format_vnd, procedure_kind, validate_uploaded_file,
+    ensure_result_pdf, expire_overdue_supplements, format_vnd, procedure_kind, validate_uploaded_file,
 )
 from .views import _get_authenticated_user, _json_error, _read_json_object
 
@@ -243,6 +243,8 @@ def _student_request_list(request):
     if user.role != "student":
         return _json_error("FORBIDDEN", "Chỉ sinh viên mới có thể truy cập danh sách này.", status=403)
 
+    expire_overdue_supplements(Request.objects.filter(user=user))
+
     page = _parse_positive_int(request.GET.get("page"), default=1)
     limit = _parse_positive_int(request.GET.get("limit"), default=DEFAULT_LIMIT)
     if page is None or limit is None:
@@ -311,9 +313,17 @@ def _student_create_request(request):
     if not user:
         return _json_error("UNAUTHORIZED", "Chưa đăng nhập.", status=401)
 
-    # 2. Vai trò
+    # 2. Vai trò & trạng thái học vụ (SV bị buộc thôi học bị khóa hoàn toàn quyền nộp yêu cầu mới - TC_AUTH_004)
     if user.role != "student":
         return _json_error("FORBIDDEN", "Chỉ sinh viên mới được gửi yêu cầu.", status=403)
+
+    academic_status = getattr(getattr(user, "student_registry", None), "academic_status", "active") or "active"
+    if academic_status == "dismissed":
+        return _json_error(
+            "ACCOUNT_DISMISSED",
+            "Tài khoản sinh viên đã bị đình chỉ/buộc thôi học. Vui lòng liên hệ Phòng Đào tạo.",
+            status=403,
+        )
 
     # Đọc dữ liệu từ multipart/form-data hoặc JSON
     content_type = request.content_type or ""
@@ -346,6 +356,24 @@ def _student_create_request(request):
 
     if not procedure.is_active or not procedure.department or not procedure.department.is_active:
         return _json_error("PROCEDURE_INACTIVE", "Thủ tục không khả dụng.", status=404)
+
+    if academic_status == "graduated" and not procedure.allow_graduated and (
+        _is_preservation_procedure(procedure)
+        or _is_exemption_procedure(procedure)
+        or _is_refund_procedure(procedure)
+        or _is_appeal_procedure(procedure)
+    ):
+        return _json_error(
+            "PROCEDURE_NOT_ELIGIBLE",
+            "Thủ tục này chỉ dành cho sinh viên đang theo học, không áp dụng cho cựu sinh viên.",
+            status=403,
+        )
+    if academic_status != "graduated" and not procedure.allow_active:
+        return _json_error(
+            "PROCEDURE_NOT_ELIGIBLE",
+            "Thủ tục này chỉ áp dụng cho cựu sinh viên (đã tốt nghiệp).",
+            status=403,
+        )
 
     # 4. Dữ liệu form
     if isinstance(form_data_raw, str):
@@ -441,6 +469,51 @@ def _student_create_request(request):
                     status=400,
                 )
 
+    # Kiểm tra số bản sao bản cứng (TC_M1_005: chỉ cho phép từ 1 đến 3 bản khi nhận Bản cứng / Cả hai)
+    result_pref = cleaned_form_data.get("result_preference")
+    raw_copies = None
+    for copy_key in ("copies", "hardcopy_qty"):
+        if copy_key in cleaned_form_data and cleaned_form_data.get(copy_key) not in (None, ""):
+            raw_copies = cleaned_form_data.get(copy_key)
+            break
+    if raw_copies is None:
+        if "application/json" in content_type and body.get("hardcopy_qty") not in (None, ""):
+            raw_copies = body.get("hardcopy_qty")
+        elif "application/json" not in content_type and request.POST.get("hardcopy_qty") not in (None, ""):
+            raw_copies = request.POST.get("hardcopy_qty")
+
+    if raw_copies is not None:
+        if isinstance(raw_copies, bool):
+            return _json_error(
+                "INVALID_FORM_DATA",
+                "Số bản sao (bản cứng) phải là số nguyên từ 1 đến 3.",
+                status=400,
+            )
+        try:
+            copies_float = float(raw_copies)
+            if copies_float != int(copies_float):
+                raise ValueError
+            copies_int = int(copies_float)
+        except (TypeError, ValueError):
+            return _json_error(
+                "INVALID_FORM_DATA",
+                "Số bản sao (bản cứng) phải là số nguyên từ 1 đến 3.",
+                status=400,
+            )
+        if copies_int < 1 or copies_int > 3:
+            return _json_error(
+                "INVALID_FORM_DATA",
+                "Số bản sao (bản cứng) chỉ cho phép từ 1 đến 3 bản.",
+                status=400,
+            )
+        hardcopy_qty = copies_int
+        cleaned_form_data["copies"] = hardcopy_qty
+    elif result_pref in ("Bản cứng", "Cả hai"):
+        hardcopy_qty = 1
+        cleaned_form_data["copies"] = 1
+    else:
+        hardcopy_qty = 0
+
     # 5. Kiểm tra file đính kèm
     configs_by_id = {c.config_id: c for c in procedure.attachment_configs.all()}
     raw_attachments = _extract_attachments_from_request(request)
@@ -480,15 +553,32 @@ def _student_create_request(request):
     # 6. Tự động hủy đơn Chờ thanh toán đã quá hạn trước khi kiểm tra chống trùng (BR-04)
     auto_cancel_overdue_payments_for_user(user)
 
-    has_duplicate = (
-        Request.objects.filter(user=user, procedure_type=procedure, is_draft=False)
-        .exclude(status__in=CLOSED_REQUEST_STATUSES)
-        .exists()
-    )
+    open_same_proc_qs = Request.objects.filter(
+        user=user, procedure_type=procedure, is_draft=False
+    ).exclude(status__in=CLOSED_REQUEST_STATUSES)
+
+    if _is_internship_procedure(procedure):
+        # TC_M2_002: Giấy GT thực tập cho phép nộp đồng thời cho các doanh nghiệp khác nhau,
+        # chỉ chặn trùng nếu cùng doanh nghiệp (case-insensitive) đang xử lý.
+        new_company = str(cleaned_form_data.get("company_name") or "").strip()
+        new_company_norm = new_company.lower()
+        has_duplicate = any(
+            str((r.form_data or {}).get("company_name") or "").strip().lower() == new_company_norm
+            for r in open_same_proc_qs
+        )
+        duplicate_msg = (
+            f"Bạn đã có đơn {procedure.name} cho doanh nghiệp \"{new_company}\" đang xử lý."
+            if new_company
+            else f"Bạn đã có yêu cầu {procedure.name} đang xử lý."
+        )
+    else:
+        has_duplicate = open_same_proc_qs.exists()
+        duplicate_msg = f"Bạn đã có yêu cầu {procedure.name} đang xử lý."
+
     if has_duplicate:
         return _json_error(
             "DUPLICATE_REQUEST",
-            f"Bạn đã có yêu cầu {procedure.name} đang xử lý.",
+            duplicate_msg,
             status=409,
         )
 
@@ -532,6 +622,7 @@ def _student_create_request(request):
             form_data=cleaned_form_data,
             purpose=cleaned_form_data.get("purpose"),
             result_preference=cleaned_form_data.get("result_preference"),
+            hardcopy_qty=hardcopy_qty,
             sla_deadline=sla_deadline,
             is_draft=False,
         )
@@ -602,6 +693,7 @@ def _student_create_request(request):
             "request_code": req_obj.request_code,
             "status": req_obj.status,
             "internal_status": req_obj.internal_status,
+            "hardcopy_qty": req_obj.hardcopy_qty,
             "sla_deadline": _format_datetime(req_obj.sla_deadline),
             "created_at": _format_datetime(req_obj.created_at),
         },
@@ -617,6 +709,8 @@ def request_detail_view(request, request_id):
     user = _get_authenticated_user(request)
     if not user:
         return _json_error("UNAUTHORIZED", "Chưa đăng nhập.", status=401)
+
+    expire_overdue_supplements(Request.objects.filter(pk=request_id))
 
     try:
         req = (
@@ -751,6 +845,8 @@ def request_detail_view(request, request_id):
     if payout:
         refund_data = payout_to_dict(payout)
 
+    from .services import compute_sub_sla_metrics
+    sub_sla = compute_sub_sla_metrics(req)
     data = {
         "request_id": req.request_id,
         "request_code": req.request_code,
@@ -770,6 +866,7 @@ def request_detail_view(request, request_id):
         "cancel_reason": (req.form_data or {}).get("cancel_reason"),
         "form_data": req.form_data or {},
         "result_preference": req.result_preference or (req.form_data or {}).get("result_preference"),
+        "hardcopy_qty": req.hardcopy_qty,
         "academic_check": academic_check,
         "student": student_info,
         "assigned_staff": {
@@ -784,7 +881,13 @@ def request_detail_view(request, request_id):
         "payment": {"is_required": req.procedure_type.is_fee_required},
         "result": result_data,
         "supplement_count": req.supplement_count,
+        "supplement_deadline": _format_datetime(req.supplement_deadline),
         "sla_deadline": _format_datetime(req.sla_deadline),
+        "sub_sla_level": sub_sla["level"],
+        "sub_sla_days": sub_sla["days"],
+        "sub_sla_deadline": _format_datetime(sub_sla["deadline"]),
+        "sub_sla_remaining_hours": sub_sla["remaining_hours"],
+        "sub_sla_is_overdue": sub_sla["is_overdue"],
         "transferred_to_dept": {
             "dept_id": req.transferred_to_dept.dept_id,
             "name": req.transferred_to_dept.name,
@@ -909,6 +1012,15 @@ def request_supplements_view(request, request_id):
     if req.internal_status != "Cần bổ sung":
         return _json_error("INVALID_STATE", "Yêu cầu không ở trạng thái cần bổ sung.", status=422)
 
+    now = timezone.now()
+    if req.supplement_deadline and now > req.supplement_deadline:
+        expire_overdue_supplements(Request.objects.filter(pk=req.pk), now=now)
+        return _json_error(
+            "SUPPLEMENT_EXPIRED",
+            "Đã quá thời hạn bổ sung hồ sơ (5 ngày). Yêu cầu đã tự động bị từ chối.",
+            status=422,
+        )
+
     configs_by_id = {c.config_id: c for c in req.procedure_type.attachment_configs.all()}
     raw_attachments = _extract_attachments_from_request(request)
     if not raw_attachments:
@@ -966,13 +1078,22 @@ def request_supplements_view(request, request_id):
             "status", "internal_status", "updated_at",
         ])
 
+        supplement_note = (request.POST.get("note") or request.POST.get("comment") or "").strip()
         StateAuditLog.objects.create(
             request=req,
             performed_by=user,
             action="submit_supplement",
-            note="SV đã nộp bổ sung hồ sơ",
+            note=supplement_note or "SV đã nộp bổ sung hồ sơ",
             status_before=status_before,
             status_after="CV đang thẩm định",
+        )
+
+        # Thông báo cho sinh viên xác nhận đã nộp bổ sung thành công (TC_M1_026)
+        Notification.objects.create(
+            user=user,
+            request=req,
+            title="SV đã nộp bổ sung",
+            message=f"SV đã nộp bổ sung thành công cho yêu cầu {req.request_code}. Hồ sơ đang được tiếp tục thẩm định.",
         )
 
         if req.assigned_staff:
@@ -982,6 +1103,16 @@ def request_supplements_view(request, request_id):
                 title="SV đã nộp bổ sung",
                 message=f"SV đã nộp bổ sung cho yêu cầu {req.request_code}.",
             )
+        elif req.procedure_type and req.procedure_type.department:
+            for head in User.objects.filter(
+                department=req.procedure_type.department, role="dept_head", account_status="active"
+            ):
+                Notification.objects.create(
+                    user=head,
+                    request=req,
+                    title="SV đã nộp bổ sung",
+                    message=f"SV đã nộp bổ sung cho yêu cầu {req.request_code}.",
+                )
 
     return JsonResponse({
         "success": True,

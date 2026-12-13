@@ -7,20 +7,56 @@ import {
 } from '../../../data/mockData';
 import './ProcedureConfig.css';
 
-function ProcedureConfig() {
-  const [config, setConfig] = useState({
+function ProcedureConfig({
+  config: externalConfig,
+  setConfig: setExternalConfig,
+  onSave,
+  onUploadTemplate,
+  saving = false,
+}) {
+  const [internalConfig, setInternalConfig] = useState({
     name: 'Cấp bảng điểm',
     isActive: true,
+    allowActive: true,
+    allowGraduated: false,
     description: 'Cấp bảng điểm chính quy cho sinh viên theo yêu cầu...',
     department: 'Phòng Đào tạo',
-    approvalLevel: '3 cấp (CV → TP → HT)',
-    slaTotal: 5,
-    subSla: 'CV: 2 ngày → TP: 2 ngày → HT: 1 ngày',
-    resultFormat: 'PDF ký số + Bản cứng',
+    approvalLevel: '1 cấp (CV duyệt)',
+    slaTotal: 3,
+    subSla: 'CV: 3 ngày',
+    resultFormat: 'PDF ký số qua email/portal',
     template: 'bang_diem_v2.1.docx',
-    hasFee: true,
-    feeAmount: '30.000',
+    hasFee: false,
+    feeAmount: '0',
   });
+
+  const config = externalConfig || internalConfig;
+  const setConfig = setExternalConfig || setInternalConfig;
+
+  const approvalLevelsNum = parseInt(String(config.approvalLevel || '1').replace(/\D/g, ''), 10) || 1;
+  const uniqueApprovalOptions = Array.from(
+    new Set([
+      ...(approvalLevelOptions || []),
+      '1 cấp (CV duyệt)',
+      '2 cấp (CV → TP)',
+      '3 cấp (CV → TP → HT)',
+    ])
+  );
+  const uniqueResultOptions = Array.from(
+    new Set([
+      ...(resultFormatOptions || []),
+      'PDF ký số qua email/portal',
+      'PDF ký số + Bản cứng',
+      'Bản cứng tại trường',
+    ])
+  );
+
+  const subL1Num = parseInt(String(config.subSlaL1 || ''), 10) || 0;
+  const subL2Num = approvalLevelsNum >= 2 ? parseInt(String(config.subSlaL2 || ''), 10) || 0 : 0;
+  const subL3Num = approvalLevelsNum >= 3 ? parseInt(String(config.subSlaL3 || ''), 10) || 0 : 0;
+  const subTotal = subL1Num + subL2Num + subL3Num;
+  const slaTotalNum = parseInt(String(config.slaTotal || 0), 10) || 0;
+  const isSubExceeded = subTotal > slaTotalNum && slaTotalNum > 0;
 
   const [toastMessage, setToastMessage] = useState('');
   const fileInputRef = useRef(null);
@@ -35,7 +71,11 @@ function ProcedureConfig() {
   };
 
   const handleSave = () => {
-    showToast('Đã lưu cấu hình thủ tục thành công!');
+    if (onSave) {
+      onSave();
+    } else {
+      showToast('Đã lưu cấu hình thủ tục thành công!');
+    }
   };
 
   const handleReset = () => {
@@ -55,11 +95,16 @@ function ProcedureConfig() {
     showToast('Đã khôi phục cài đặt mặc định');
   };
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files && e.target.files[0];
     if (file) {
-      handleChange('template', file.name);
-      showToast(`Đã chọn template mới: ${file.name}`);
+      if (onUploadTemplate) {
+        await onUploadTemplate(file);
+      } else {
+        handleChange('template', file.name);
+        showToast(`Đã chọn template mới: ${file.name}`);
+      }
+      e.target.value = '';
     }
   };
 
@@ -150,29 +195,36 @@ function ProcedureConfig() {
               <select
                 className="pc-select"
                 value={config.approvalLevel}
-                onChange={(e) => handleChange('approvalLevel', e.target.value)}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  const nextLevels = parseInt(String(nextVal).replace(/\D/g, ''), 10) || 1;
+                  setConfig((prev) => ({
+                    ...prev,
+                    approvalLevel: nextVal,
+                    subSlaL2: nextLevels >= 2 ? prev.subSlaL2 : '',
+                    subSlaL3: nextLevels >= 3 ? prev.subSlaL3 : '',
+                  }));
+                }}
               >
-                {approvalLevelOptions.map((opt) => (
+                {uniqueApprovalOptions.map((opt) => (
                   <option key={opt} value={opt}>
                     {opt}
                   </option>
                 ))}
-                <option value="3 cấp (CV → TP → HT)">3 cấp (CV → TP → HT)</option>
-                <option value="2 cấp (CV → TP)">2 cấp (CV → TP)</option>
-                <option value="1 cấp (CV duyệt)">1 cấp (CV duyệt)</option>
               </select>
               <span className="pc-select-arrow">▾</span>
             </div>
           </div>
         </div>
 
-        {/* Row 4: SLA tổng & Sub-SLA */}
+        {/* Row 4: SLA tổng & Sub-SLA theo từng cấp duyệt */}
         <div className="pc-two-col-row">
           <div className="pc-col">
-            <label className="pc-label">SLA tổng (ngày)</label>
+            <label className="pc-label">SLA tổng (ngày làm việc)</label>
             <div className="pc-input-box">
               <input
                 type="number"
+                min="1"
                 className="pc-input"
                 value={config.slaTotal}
                 onChange={(e) =>
@@ -183,15 +235,62 @@ function ProcedureConfig() {
           </div>
 
           <div className="pc-col">
-            <label className="pc-label">Sub-SLA</label>
-            <div className="pc-input-box">
-              <input
-                type="text"
-                className="pc-input"
-                value={config.subSla}
-                onChange={(e) => handleChange('subSla', e.target.value)}
-                placeholder="CV: 2 ngày → TP: 2 ngày → HT: 1 ngày"
-              />
+            <label className="pc-label">Phân bổ Sub-SLA theo cấp (ngày)</label>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 90px', minWidth: 90 }}>
+                <div style={{ fontSize: 11.5, color: '#6B7280', marginBottom: 4 }}>L1 (Chuyên viên)</div>
+                <div className="pc-input-box">
+                  <input
+                    type="number"
+                    min="1"
+                    className="pc-input"
+                    value={config.subSlaL1 ?? ''}
+                    onChange={(e) => handleChange('subSlaL1', e.target.value)}
+                    placeholder="VD: 2"
+                  />
+                </div>
+              </div>
+              {approvalLevelsNum >= 2 && (
+                <div style={{ flex: '1 1 90px', minWidth: 90 }}>
+                  <div style={{ fontSize: 11.5, color: '#6B7280', marginBottom: 4 }}>L2 (Trưởng phòng)</div>
+                  <div className="pc-input-box">
+                    <input
+                      type="number"
+                      min="1"
+                      className="pc-input"
+                      value={config.subSlaL2 ?? ''}
+                      onChange={(e) => handleChange('subSlaL2', e.target.value)}
+                      placeholder="VD: 1"
+                    />
+                  </div>
+                </div>
+              )}
+              {approvalLevelsNum >= 3 && (
+                <div style={{ flex: '1 1 90px', minWidth: 90 }}>
+                  <div style={{ fontSize: 11.5, color: '#6B7280', marginBottom: 4 }}>L3 (Hiệu trưởng)</div>
+                  <div className="pc-input-box">
+                    <input
+                      type="number"
+                      min="1"
+                      className="pc-input"
+                      value={config.subSlaL3 ?? ''}
+                      onChange={(e) => handleChange('subSlaL3', e.target.value)}
+                      placeholder="VD: 1"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+            <div
+              style={{
+                fontSize: 12,
+                marginTop: 6,
+                color: isSubExceeded ? '#B91C1C' : '#6B7280',
+                fontWeight: isSubExceeded ? 600 : 400,
+              }}
+            >
+              Tổng phân bổ: {subTotal} / {slaTotalNum} ngày
+              {isSubExceeded ? ' (vượt quá Tổng SLA!)' : ''}
             </div>
           </div>
         </div>
@@ -206,14 +305,11 @@ function ProcedureConfig() {
                 value={config.resultFormat}
                 onChange={(e) => handleChange('resultFormat', e.target.value)}
               >
-                {resultFormatOptions.map((res) => (
+                {uniqueResultOptions.map((res) => (
                   <option key={res} value={res}>
                     {res}
                   </option>
                 ))}
-                <option value="PDF ký số + Bản cứng">PDF ký số + Bản cứng</option>
-                <option value="Bản cứng tại trường">Bản cứng tại trường</option>
-                <option value="PDF ký số qua email/portal">PDF ký số qua email/portal</option>
               </select>
               <span className="pc-select-arrow">▾</span>
             </div>
@@ -222,7 +318,11 @@ function ProcedureConfig() {
           <div className="pc-col">
             <label className="pc-label">Template phôi</label>
             <div className="pc-template-box">
-              <span className="pc-template-name">{config.template}</span>
+              <span className="pc-template-name" title={config.template || ''}>
+                {config.template
+                  ? String(config.template).split('/').pop().replace(/^proc_\d+_/, '')
+                  : 'Chưa có template'}
+              </span>
               <button
                 type="button"
                 className="pc-template-action"
@@ -234,7 +334,7 @@ function ProcedureConfig() {
                 type="file"
                 ref={fileInputRef}
                 style={{ display: 'none' }}
-                accept=".docx,.doc,.pdf"
+                accept=".docx,.html,.htm,.txt"
                 onChange={handleFileChange}
               />
             </div>
@@ -313,6 +413,31 @@ function ProcedureConfig() {
           </div>
         </div>
 
+        {/* Row 7: Đối tượng áp dụng */}
+        <div className="pc-two-col-row">
+          <div className="pc-col">
+            <label className="pc-label">Đối tượng áp dụng</label>
+            <div style={{ display: 'flex', gap: 20, paddingTop: 6, flexWrap: 'wrap', fontSize: 13.5 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={config.allowActive !== false}
+                  onChange={(e) => handleChange('allowActive', e.target.checked)}
+                />
+                <span>Sinh viên đang học</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.allowGraduated)}
+                  onChange={(e) => handleChange('allowGraduated', e.target.checked)}
+                />
+                <span>Cựu sinh viên (Đã tốt nghiệp)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
         {/* Spacers & Divider */}
         <div style={{ height: 8, width: '100%' }} />
         <div className="pc-divider" />
@@ -323,8 +448,8 @@ function ProcedureConfig() {
           <button type="button" className="pc-btn-cancel" onClick={handleReset}>
             Hủy
           </button>
-          <button type="button" className="pc-btn-save" onClick={handleSave}>
-            Lưu thay đổi
+          <button type="button" className="pc-btn-save" onClick={handleSave} disabled={saving}>
+            {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
           </button>
         </div>
       </div>

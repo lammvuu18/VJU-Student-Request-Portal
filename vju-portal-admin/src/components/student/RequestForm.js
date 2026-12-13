@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import api, { getCurrentUser, warmupBackend } from '../../services/api';
-import { isInternshipProcedure } from '../../utils/format';
+import { formatFileSize, isInternshipProcedure } from '../../utils/format';
+import FilePreviewModal from '../common/FilePreviewModal';
 import './StudentPages.css';
 
 // Giá trị tự điền lấy từ hồ sơ người dùng (backend vẫn ghi đè lại khi lưu)
@@ -49,8 +50,10 @@ function RequestForm({ initialStep }) {
   const [procedure, setProcedure] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [values, setValues] = useState({});
+  const [hardcopyQty, setHardcopyQty] = useState('1');
   // { [config_id]: File[] }
   const [filesByConfig, setFilesByConfig] = useState({});
+  const [previewFile, setPreviewFile] = useState(null);
   const [dragConfigId, setDragConfigId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -357,6 +360,23 @@ function RequestForm({ initialStep }) {
     setFilesByConfig(prev => ({ ...prev, [configId]: (prev[configId] || []).filter((_, i) => i !== index) }));
   };
 
+  const handleOpenPreview = (file) => {
+    if (!file) return;
+    if (previewFile?.url) URL.revokeObjectURL(previewFile.url);
+    setPreviewFile({ file, url: URL.createObjectURL(file) });
+  };
+
+  const handleClosePreview = () => {
+    if (previewFile?.url) URL.revokeObjectURL(previewFile.url);
+    setPreviewFile(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewFile?.url) URL.revokeObjectURL(previewFile.url);
+    };
+  }, [previewFile]);
+
   const isFieldVisible = (field) => !field.required_if || matchesCondition(field.required_if, values);
   const isFieldRequired = (field) => field.is_required || matchesCondition(field.required_if, values);
 
@@ -364,6 +384,11 @@ function RequestForm({ initialStep }) {
   const handleStep1Submit = async (e) => {
     e.preventDefault();
     setSubmitError('');
+
+    if (student.academic_status === 'dismissed') {
+      setSubmitError('Tài khoản sinh viên đã bị đình chỉ/buộc thôi học. Vui lòng liên hệ Phòng Đào tạo.');
+      return;
+    }
 
     const missingAttachment = (procedure.attachment_configs || []).find(
       c => c.is_required && !(filesByConfig[c.config_id] || []).length
@@ -381,6 +406,22 @@ function RequestForm({ initialStep }) {
       if (val === '' || val === undefined || val === null) return;
       formPayload[field.field_key] = field.data_type === 'number' ? Number(val) : val;
     });
+
+    const hasExplicitCopiesField = (procedure.form_fields || []).some(
+      f => f.field_key === 'copies' || f.field_key === 'hardcopy_qty'
+    );
+    const needsHardcopy =
+      isInternshipProcedure(procedure) ||
+      values.result_preference === 'Bản cứng' ||
+      values.result_preference === 'Cả hai';
+    if (needsHardcopy && !hasExplicitCopiesField) {
+      if (hardcopyQty === '' || hardcopyQty === null || hardcopyQty === undefined) {
+        setSubmitError('Vui lòng nhập số bản sao (từ 1 đến 3 bản).');
+        return;
+      }
+      const parsedCopies = Number(hardcopyQty);
+      formPayload.copies = Number.isNaN(parsedCopies) ? hardcopyQty : parsedCopies;
+    }
 
     const attachments = [];
     Object.entries(filesByConfig).forEach(([configId, files]) => {
@@ -965,6 +1006,30 @@ function RequestForm({ initialStep }) {
           </div>
         ))}
 
+        {/* Trường Số bản sao (bản cứng) khi chọn nhận Bản cứng / Cả hai */}
+        {(isInternshipProcedure(procedure) ||
+          values.result_preference === 'Bản cứng' ||
+          values.result_preference === 'Cả hai') &&
+          !visibleFields.some(f => f.field_key === 'copies' || f.field_key === 'hardcopy_qty') && (
+          <div className="reqform-col full-width">
+            <div className="reqform-label-row">
+              <span className="reqform-label">Số bản sao (bản cứng)</span>
+              <span className="reqform-required"> *</span>
+            </div>
+            <input
+              type="number"
+              className="reqform-input"
+              placeholder="Nhập số bản sao (từ 1 đến 3)"
+              value={hardcopyQty}
+              onChange={(e) => setHardcopyQty(e.target.value)}
+              required
+            />
+            <div style={{ fontSize: 12, color: '#68717D', marginTop: 4 }}>
+              Chỉ cho phép yêu cầu từ 1 đến 3 bản cứng.
+            </div>
+          </div>
+        )}
+
         {/* Hồ sơ đính kèm theo từng cấu hình */}
         {(procedure.attachment_configs || []).map(config => {
           const files = filesByConfig[config.config_id] || [];
@@ -1014,11 +1079,39 @@ function RequestForm({ initialStep }) {
                   {files.map((file, idx) => (
                     <div key={`${file.name}-${idx}`} className="reqform-uploaded-item">
                       <span className="reqform-file-icon">📄</span>
-                      <span className="reqform-file-name">{file.name}</span>
-                      <span className="reqform-file-size">({(file.size / 1024).toFixed(1)} KB)</span>
+                      <span
+                        className="reqform-file-name"
+                        style={{ cursor: 'pointer', textDecoration: 'underline' }}
+                        title="Bấm để xem trước"
+                        onClick={() => handleOpenPreview(file)}
+                      >
+                        {file.name}
+                      </span>
+                      <span className="reqform-file-size">({formatFileSize(file.size)})</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenPreview(file);
+                        }}
+                        style={{
+                          marginLeft: 'auto',
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          border: '1px solid #D1D5DB',
+                          background: '#FFFFFF',
+                          color: '#1D4ED8',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Xem trước
+                      </button>
                       <button
                         type="button"
                         className="reqform-file-remove"
+                        title="Xóa tệp"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleRemoveFile(config.config_id, idx);
@@ -1052,6 +1145,12 @@ function RequestForm({ initialStep }) {
           </button>
         </div>
       </form>
+
+      <FilePreviewModal
+        file={previewFile?.file}
+        url={previewFile?.url}
+        onClose={handleClosePreview}
+      />
     </div>
   );
 }

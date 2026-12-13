@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { users } from '../../data/mockData';
 import api, { logout, getCurrentUser, getSavedRole, normalizeRole, USE_MOCK } from '../../services/api';
 import './Header.css';
@@ -91,6 +91,7 @@ const mapBackendNotification = (item) => {
 
 function Header({ userName = 'User' }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [showNotif, setShowNotif] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [notifications, setNotifications] = useState(USE_MOCK ? initialNotifications : []);
@@ -111,7 +112,7 @@ function Header({ userName = 'User' }) {
 
   useEffect(() => {
     fetchNotifications();
-  }, []);
+  }, [location.pathname]);
 
   // Determine active profile info
   const currentRole = normalizeRole(getSavedRole());
@@ -231,8 +232,10 @@ function Header({ userName = 'User' }) {
             className={`header-icon-btn ${showNotif ? 'active' : ''}`}
             aria-label="Thông báo"
             onClick={() => {
-              setShowNotif(!showNotif);
+              const nextOpen = !showNotif;
+              setShowNotif(nextOpen);
               setShowUserMenu(false);
+              if (nextOpen) fetchNotifications();
             }}
           >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#AA2327" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

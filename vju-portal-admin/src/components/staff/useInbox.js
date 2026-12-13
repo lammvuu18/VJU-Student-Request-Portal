@@ -72,6 +72,20 @@ export const mapInboxItem = (item) => {
   };
 };
 
+// Sắp xếp ưu tiên SLA còn lại ít nhất (quá hạn / sắp quá hạn lên đầu); đơn đã kết thúc xếp xuống dưới
+export const compareBySlaUrgency = (a, b) => {
+  const aHasSla = !a.isClosed && a.slaRemainingHours !== null && a.slaRemainingHours !== undefined;
+  const bHasSla = !b.isClosed && b.slaRemainingHours !== null && b.slaRemainingHours !== undefined;
+  if (aHasSla && bHasSla) {
+    if (a.slaRemainingHours !== b.slaRemainingHours) {
+      return a.slaRemainingHours - b.slaRemainingHours;
+    }
+  } else if (aHasSla !== bHasSla) {
+    return aHasSla ? -1 : 1;
+  }
+  return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+};
+
 /**
  * Hộp thư cán bộ: CV chỉ thấy đơn được phân công, TP thấy toàn bộ đơn của phòng.
  * scope: 'open' (đang xử lý, mặc định) | 'closed' (hoàn thành / từ chối / đã hủy) | 'all'.

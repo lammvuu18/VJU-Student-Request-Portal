@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useInbox, INBOX_STATUS_LABELS, CLOSED_STATUS_LABELS } from './useInbox';
+import { useInbox, compareBySlaUrgency, INBOX_STATUS_LABELS, CLOSED_STATUS_LABELS } from './useInbox';
 import './StaffPages.css';
 
 // Một bảng chung cho đơn đang xử lý và đã kết thúc, lọc qua trạng thái
@@ -16,6 +16,7 @@ function StaffRequestList() {
   const [filterProcedure, setFilterProcedure] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterTimeRange, setFilterTimeRange] = useState('');
+  const [sortBy, setSortBy] = useState('sla_asc');
   const [searchTerm, setSearchTerm] = useState('');
 
   // Pagination states
@@ -27,6 +28,7 @@ function StaffRequestList() {
   const [openProcedureMenu, setOpenProcedureMenu] = useState(false);
   const [openStatusMenu, setOpenStatusMenu] = useState(false);
   const [openTimeMenu, setOpenTimeMenu] = useState(false);
+  const [openSortMenu, setOpenSortMenu] = useState(false);
 
   const containerRef = useRef(null);
 
@@ -37,6 +39,7 @@ function StaffRequestList() {
         setOpenProcedureMenu(false);
         setOpenStatusMenu(false);
         setOpenTimeMenu(false);
+        setOpenSortMenu(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -68,8 +71,14 @@ function StaffRequestList() {
     return true;
   });
 
-  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / pageSize));
-  const paginatedRequests = filteredRequests.slice(
+  const sortedRequests = [...filteredRequests].sort((a, b) => {
+    if (sortBy === 'sla_asc') return compareBySlaUrgency(a, b);
+    const diff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    return sortBy === 'oldest' ? diff : -diff;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(sortedRequests.length / pageSize));
+  const paginatedRequests = sortedRequests.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
@@ -206,6 +215,50 @@ function StaffRequestList() {
                     }}
                   >
                     {opt}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* SLA Sort Dropdown */}
+          <div className="staff-filter-dropdown-wrapper">
+            <button
+              type="button"
+              className={`staff-filter-dropdown-btn ${openSortMenu ? 'staff-filter-dropdown-btn--open' : ''}`}
+              onClick={() => {
+                setOpenSortMenu(!openSortMenu);
+                setOpenProcedureMenu(false);
+                setOpenStatusMenu(false);
+                setOpenTimeMenu(false);
+              }}
+            >
+              <span>
+                {sortBy === 'sla_asc'
+                  ? 'Sắp xếp: Hạn SLA ít nhất'
+                  : sortBy === 'oldest'
+                    ? 'Sắp xếp: Cũ nhất'
+                    : 'Sắp xếp: Mới nhất'}
+              </span>
+              <span>▾</span>
+            </button>
+            {openSortMenu && (
+              <div className="staff-filter-dropdown-menu">
+                {[
+                  { label: 'Hạn SLA ít nhất', val: 'sla_asc' },
+                  { label: 'Mới nhất', val: 'newest' },
+                  { label: 'Cũ nhất', val: 'oldest' },
+                ].map((opt) => (
+                  <div
+                    key={opt.val}
+                    className={`staff-filter-menu-item ${sortBy === opt.val ? 'staff-filter-menu-item--active' : ''}`}
+                    onClick={() => {
+                      setSortBy(opt.val);
+                      setOpenSortMenu(false);
+                      setCurrentPage(1);
+                    }}
+                  >
+                    {opt.label}
                   </div>
                 ))}
               </div>

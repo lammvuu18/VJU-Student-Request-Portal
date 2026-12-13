@@ -5,6 +5,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime
 
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import connection, transaction
 from django.db.models import Avg, Q
 from django.http import JsonResponse
@@ -74,6 +76,8 @@ def _serialize_procedure_admin(proc: ProcedureType, include_details=True):
         "template_file_path": proc.template_file_path,
         "is_fee_required": proc.is_fee_required,
         "fee_amount": fee_val,
+        "allow_active": proc.allow_active,
+        "allow_graduated": proc.allow_graduated,
         "is_active": proc.is_active,
         "created_at": _format_datetime(proc.created_at),
         "updated_at": _format_datetime(proc.updated_at),
@@ -118,6 +122,39 @@ def _serialize_procedure_admin(proc: ProcedureType, include_details=True):
 def _next_pk(model_cls, pk_field):
     row = model_cls.objects.order_by(f"-{pk_field}").values_list(pk_field, flat=True).first()
     return (row or 0) + 1
+
+
+def _parse_sub_sla_config(body: dict, approval_levels: int, sla_total_days: int, existing=None):
+    """Parse & validate Sub-SLA theo từng cấp duyệt (L1/L2/L3) (TC_M7_004)."""
+    keys = ("sub_sla_l1_days", "sub_sla_l2_days", "sub_sla_l3_days")
+    parsed = {}
+    for idx, key in enumerate(keys, start=1):
+        if idx > approval_levels:
+            parsed[key] = None
+            continue
+        if key in body:
+            raw = body.get(key)
+            if raw is None or str(raw).strip() == "":
+                parsed[key] = None
+            else:
+                try:
+                    val = int(raw)
+                    if val <= 0:
+                        raise ValueError
+                    parsed[key] = val
+                except (ValueError, TypeError):
+                    return None, f"Sub-SLA cấp L{idx} phải là số nguyên dương."
+        elif existing is not None:
+            parsed[key] = getattr(existing, key)
+        else:
+            parsed[key] = None
+
+    total_sub = sum(v for v in parsed.values() if v is not None)
+    if total_sub > sla_total_days:
+        return None, (
+            f"Tổng Sub-SLA các cấp ({total_sub} ngày) không được vượt quá Tổng SLA ({sla_total_days} ngày)."
+        )
+    return parsed, None
 
 
 def _save_form_fields_and_attachments(proc, form_fields, attachment_configs, replace=False):
@@ -286,6 +323,10 @@ def admin_procedures_collection_view(request):
     if attachment_configs is not None and not isinstance(attachment_configs, list):
         return _json_error("INVALID_FORM_DATA", "attachment_configs phải là danh sách.", status=400)
 
+    sub_sla_map, sub_sla_err = _parse_sub_sla_config(body, approval_levels, sla_total_days)
+    if sub_sla_err:
+        return _json_error("INVALID_FORM_DATA", sub_sla_err, status=400)
+
     with transaction.atomic():
         next_tid = _next_pk(ProcedureType, "type_id")
         proc = ProcedureType.objects.create(
@@ -295,13 +336,15 @@ def admin_procedures_collection_view(request):
             department=dept,
             sla_total_days=sla_total_days,
             approval_levels=approval_levels,
-            sub_sla_l1_days=body.get("sub_sla_l1_days"),
-            sub_sla_l2_days=body.get("sub_sla_l2_days"),
-            sub_sla_l3_days=body.get("sub_sla_l3_days"),
+            sub_sla_l1_days=sub_sla_map["sub_sla_l1_days"],
+            sub_sla_l2_days=sub_sla_map["sub_sla_l2_days"],
+            sub_sla_l3_days=sub_sla_map["sub_sla_l3_days"],
             result_type=(body.get("result_type") or "PDF").strip(),
             template_file_path=body.get("template_file_path"),
             is_fee_required=is_fee_required,
             fee_amount=fee_amount,
+            allow_active=bool(body.get("allow_active", True)),
+            allow_graduated=bool(body.get("allow_graduated", False)),
             is_active=bool(body.get("is_active", True)),
         )
         _save_form_fields_and_attachments(proc, form_fields, attachment_configs, replace=False)
@@ -395,10 +438,20 @@ def admin_procedure_detail_view(request, type_id: int):
             except (ValueError, TypeError):
                 return _json_error("INVALID_FORM_DATA", "approval_levels phải thuộc {1, 2, 3}.", status=400)
 
-        for sub_key in ("sub_sla_l1_days", "sub_sla_l2_days", "sub_sla_l3_days"):
-            if sub_key in body:
-                val = body.get(sub_key)
-                setattr(proc, sub_key, int(val) if val is not None and str(val).strip() != "" else None)
+        if any(
+            k in body
+            for k in ("sub_sla_l1_days", "sub_sla_l2_days", "sub_sla_l3_days", "approval_levels", "sla_total_days")
+        ):
+            sub_sla_map, sub_sla_err = _parse_sub_sla_config(
+                body,
+                proc.approval_levels,
+                proc.sla_total_days,
+                existing=proc,
+            )
+            if sub_sla_err:
+                return _json_error("INVALID_FORM_DATA", sub_sla_err, status=400)
+            for sub_key, sub_val in sub_sla_map.items():
+                setattr(proc, sub_key, sub_val)
 
         if "result_type" in body and body.get("result_type"):
             proc.result_type = str(body.get("result_type")).strip()
@@ -415,6 +468,12 @@ def admin_procedure_detail_view(request, type_id: int):
         elif not proc.is_fee_required:
             proc.fee_amount = 0
 
+        if "allow_active" in body:
+            proc.allow_active = bool(body.get("allow_active"))
+
+        if "allow_graduated" in body:
+            proc.allow_graduated = bool(body.get("allow_graduated"))
+
         if "is_active" in body:
             proc.is_active = bool(body.get("is_active"))
 
@@ -430,6 +489,64 @@ def admin_procedure_detail_view(request, type_id: int):
             "success": True,
             "data": _serialize_procedure_admin(proc, include_details=True),
             "message": "Cập nhật thủ tục thành công.",
+        },
+        status=200,
+    )
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def admin_upload_procedure_template_view(request, type_id: int = None):
+    """
+    TC_M7_003: POST /api/admin/procedures/template hoặc /api/admin/procedures/:type_id/template
+    Upload file template (.docx / .html / .htm / .txt) cho thủ tục và lưu vào storage + DB.
+    """
+    _, err = _require_admin(request)
+    if err:
+        return err
+
+    uploaded_file = request.FILES.get("file")
+    if not uploaded_file:
+        return _json_error("INVALID_FORM_DATA", "Vui lòng chọn tệp template (.docx hoặc .html).", status=400)
+
+    filename = (uploaded_file.name or "template.docx").strip()
+    lower_name = filename.lower()
+    if not lower_name.endswith((".docx", ".html", ".htm", ".txt")):
+        return _json_error(
+            "INVALID_FILE_FORMAT",
+            "Chỉ hỗ trợ tệp mẫu định dạng .docx, .html, .htm hoặc .txt.",
+            status=400,
+        )
+    if uploaded_file.size and uploaded_file.size > 10 * 1024 * 1024:
+        return _json_error("FILE_TOO_LARGE", "Tệp mẫu không được vượt quá 10MB.", status=400)
+
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", filename)
+    proc = None
+    if type_id is not None:
+        proc = ProcedureType.objects.filter(type_id=type_id).first()
+        if not proc:
+            return _json_error("NOT_FOUND", "Không tìm thấy thủ tục.", status=404)
+        rel_path = f"templates/proc_{proc.type_id}_{safe_name}"
+    else:
+        rel_path = f"templates/{safe_name}"
+
+    if default_storage.exists(rel_path):
+        default_storage.delete(rel_path)
+    saved_path = default_storage.save(rel_path, ContentFile(uploaded_file.read()))
+
+    if proc is not None:
+        proc.template_file_path = saved_path
+        proc.save(update_fields=["template_file_path", "updated_at"])
+
+    return JsonResponse(
+        {
+            "success": True,
+            "data": {
+                "type_id": proc.type_id if proc else None,
+                "file_name": filename,
+                "template_file_path": saved_path,
+            },
+            "message": f"Đã tải lên template '{filename}' thành công.",
         },
         status=200,
     )

@@ -155,13 +155,8 @@ def google_auth_view(request):
         )
 
     if student_reg:
-        # Kiểm tra trạng thái học tập
-        if student_reg.academic_status == 'dismissed':
-            return _json_error(
-                "ACCOUNT_DISMISSED",
-                "Tài khoản sinh viên đã bị đình chỉ/buộc thôi học. Vui lòng liên hệ Phòng Đào tạo.",
-                status=403
-            )
+        # Sinh viên ở mọi trạng thái học vụ (kể cả dismissed) đều được đăng nhập để xem lịch sử hồ sơ.
+        # Sinh viên bị buộc thôi học (dismissed) sẽ bị khóa quyền nộp đơn mới tại POST /api/requests (TC_AUTH_004).
 
         # Tìm hoặc tạo User cho sinh viên
         user, _ = User.objects.get_or_create(
@@ -282,13 +277,6 @@ def password_login_view(request):
     if not user.check_password(password):
         _record_login_failure(email)
         return _json_error("INVALID_CREDENTIALS", "Email hoặc mật khẩu không chính xác.", status=401)
-
-    if user.role == 'student' and user.student_registry and user.student_registry.academic_status == 'dismissed':
-        return _json_error(
-            "ACCOUNT_DISMISSED",
-            "Tài khoản sinh viên đã bị đình chỉ/buộc thôi học. Vui lòng liên hệ Phòng Đào tạo.",
-            status=403
-        )
 
     LoginAttempt.objects.filter(email=email).delete()
 

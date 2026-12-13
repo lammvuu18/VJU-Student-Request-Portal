@@ -40,6 +40,8 @@ function Sidebar({ items }) {
               currentPath === '/student/catalog' ||
               currentPath.startsWith('/student/procedure')
             );
+          } else if (item.path === '/principal/decisions') {
+            isActive = currentPath.startsWith('/principal');
           } else {
             isActive = currentPath === item.path || currentPath.startsWith(item.path + '/');
           }

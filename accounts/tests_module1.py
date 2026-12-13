@@ -289,6 +289,72 @@ class Module1TestCase(TestCase):
         self.assertEqual(res_sat.status_code, 201)
         self.assertEqual(res_sat.json()["data"]["sla_deadline"], "2026-11-03T08:00:00")
 
+    def test_1_1_22_hardcopy_copies_boundary_validation(self):
+        # TC_M1_005: copies = 0 -> 400 INVALID_FORM_DATA
+        res_zero = self.submit_request(
+            user=self.sv_a,
+            form_data={"purpose": "Vay vốn", "result_preference": "Bản cứng", "copies": 0},
+        )
+        self.assertEqual(res_zero.status_code, 400)
+        self.assertEqual(res_zero.json()["error"]["code"], "INVALID_FORM_DATA")
+
+        # copies = 4 -> 400 INVALID_FORM_DATA
+        res_four = self.submit_request(
+            user=self.sv_a,
+            form_data={"purpose": "Vay vốn", "result_preference": "Bản cứng", "copies": 4},
+        )
+        self.assertEqual(res_four.status_code, 400)
+        self.assertEqual(res_four.json()["error"]["code"], "INVALID_FORM_DATA")
+
+        # copies = 3 -> 201 và lưu hardcopy_qty = 3
+        res_three = self.submit_request(
+            user=self.sv_a,
+            form_data={"purpose": "Vay vốn", "result_preference": "Bản cứng", "copies": 3},
+        )
+        self.assertEqual(res_three.status_code, 201)
+        req_id = res_three.json()["data"]["request_id"]
+        self.assertEqual(res_three.json()["data"]["hardcopy_qty"], 3)
+        self.assertEqual(Request.objects.get(pk=req_id).hardcopy_qty, 3)
+
+        # copies = 1 với "Cả hai" -> 201 và lưu hardcopy_qty = 1
+        res_one = self.submit_request(
+            user=self.sv_b,
+            form_data={"purpose": "Visa", "result_preference": "Cả hai", "copies": 1},
+        )
+        self.assertEqual(res_one.status_code, 201)
+        self.assertEqual(res_one.json()["data"]["hardcopy_qty"], 1)
+
+    def test_1_18_dual_channel_in_app_and_email_notifications(self):
+        """TC_M1_018: Gửi đơn / Phân công / Duyệt tự động gửi đồng thời cả Chuông (Notification) và Email"""
+        from django.core import mail
+
+        with self.captureOnCommitCallbacks(execute=True):
+            mail.outbox.clear()
+            res = self.submit_request(user=self.sv_a)
+            self.assertEqual(res.status_code, 201)
+            req_code = res.json()["data"]["request_code"]
+
+        sv_emails = [m for m in mail.outbox if self.sv_a.email in m.to]
+        self.assertGreaterEqual(len(sv_emails), 1)
+        self.assertIn(req_code, sv_emails[-1].subject)
+        self.assertIn(req_code, sv_emails[-1].body)
+        self.assertIn("/student/request/", sv_emails[-1].body)
+
+        # Phân công -> gửi tiếp email cập nhật trạng thái cho SV
+        req_id = res.json()["data"]["request_id"]
+        with self.captureOnCommitCallbacks(execute=True):
+            mail.outbox.clear()
+            assign_res = self.put_json(
+                f"/api/staff/requests/{req_id}/assign",
+                {"assigned_staff_id": self.cv1_pctsv.user_id},
+                self.tp_pctsv,
+            )
+            self.assertEqual(assign_res.status_code, 200)
+
+        sv_assign_emails = [m for m in mail.outbox if self.sv_a.email in m.to]
+        self.assertEqual(len(sv_assign_emails), 1)
+        self.assertIn(req_code, sv_assign_emails[0].subject)
+
     # ==================== API 1.2, 1.3, 1.4: GET / cancel requests ====================
 
     def test_1_2_and_1_3_and_1_4_student_requests_detail_and_cancel(self):
@@ -647,6 +713,16 @@ class Module1TestCase(TestCase):
             )
             self.assertEqual(sub_supp.status_code, 200)
             self.assertEqual(sub_supp.json()["data"]["internal_status"], "CV đang thẩm định")
+            self.assertTrue(
+                Notification.objects.filter(
+                    user=self.cv1_pctsv, request_id=req_id, title="SV đã nộp bổ sung"
+                ).exists()
+            )
+            self.assertTrue(
+                Notification.objects.filter(
+                    user=self.sv_a, request_id=req_id, title="SV đã nộp bổ sung"
+                ).exists()
+            )
 
         # 1.11.2: Yêu cầu bổ sung lần 3 -> 422 MAX_SUPPLEMENTS_REACHED
         supp_3 = self.put_json(
@@ -760,3 +836,51 @@ class Module1TestCase(TestCase):
             self.cv1_pctsv,
         )
         self.assertEqual(approve_res.status_code, 200)
+
+    def test_1_12_6_submit_supplement_blocked_when_deadline_exceeded_without_cron(self):
+        """TC_M1_027 Case B: Quá supplement_deadline, SV gọi POST /supplements bị chặn 422 và đơn tự động đóng"""
+        req_id = self.submit_request(user=self.sv_c).json()["data"]["request_id"]
+        self.put_json(
+            f"/api/staff/requests/{req_id}/assign",
+            {"assigned_staff_id": self.cv1_pctsv.user_id},
+            self.tp_pctsv,
+        )
+        self.put_json(
+            f"/api/staff/requests/{req_id}/request-supplement",
+            {"note": "Vui lòng bổ sung CCCD"},
+            self.cv1_pctsv,
+        )
+        # Đặt hạn bổ sung đã qua 1 ngày nhưng CHƯA chạy process_deadlines
+        Request.objects.filter(pk=req_id).update(supplement_deadline=timezone.now() - timedelta(days=1))
+
+        late_res = self.client.post(
+            f"/api/requests/{req_id}/supplements",
+            data={
+                "attachments[0][config_id]": "1",
+                "attachments[0][file]": make_jpeg_file("cccd_late.jpg"),
+            },
+            **self.auth(self.sv_c),
+        )
+        self.assertEqual(late_res.status_code, 422)
+        self.assertEqual(late_res.json()["error"]["code"], "SUPPLEMENT_EXPIRED")
+
+        req_obj = Request.objects.get(pk=req_id)
+        self.assertEqual(req_obj.status, "Từ chối")
+        self.assertEqual(req_obj.internal_status, "Từ chối")
+        self.assertTrue(StateAuditLog.objects.filter(request=req_obj, action="supplement_expired").exists())
+
+    def test_1_5_8_inbox_sort_by_sla_asc_and_date_range(self):
+        """TC_M1_040: GET /api/staff/inbox?sort=sla_asc sắp xếp đơn có SLA ít nhất / quá hạn lên đầu"""
+        now = timezone.now()
+        r1 = self.submit_request(user=self.sv_a).json()["data"]["request_id"]
+        r2 = self.submit_request(user=self.sv_b).json()["data"]["request_id"]
+        r3 = self.submit_request(user=self.sv_c).json()["data"]["request_id"]
+
+        Request.objects.filter(pk=r1).update(sla_deadline=now + timedelta(hours=48))
+        Request.objects.filter(pk=r2).update(sla_deadline=now - timedelta(hours=5))   # Quá hạn -> lên đầu
+        Request.objects.filter(pk=r3).update(sla_deadline=now + timedelta(hours=4))   # Gần hạn -> thứ 2
+
+        res = self.client.get("/api/staff/inbox?sort=sla_asc", **self.auth(self.tp_pctsv))
+        self.assertEqual(res.status_code, 200)
+        ordered_ids = [item["request_id"] for item in res.json()["data"]]
+        self.assertEqual(ordered_ids, [r2, r3, r1])

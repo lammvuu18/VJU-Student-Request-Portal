@@ -876,6 +876,16 @@ export const adminApi = {
     }));
   },
 
+  uploadProcedureTemplate: async (procedureId, formData) => {
+    const endpoint = procedureId
+      ? `/admin/procedures/${procedureId}/template`
+      : '/admin/procedures/template';
+    return apiFetch(endpoint, {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
   getUsers: async (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return apiFetch(`/admin/users${qs ? `?${qs}` : ''}`, { method: 'GET' }, () => {

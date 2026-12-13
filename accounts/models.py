@@ -207,6 +207,8 @@ class ProcedureType(models.Model):
     template_file_path = models.CharField(max_length=500, blank=True, null=True, verbose_name="Đường dẫn template PDF")
     is_fee_required = models.BooleanField(default=False, verbose_name="Yêu cầu lệ phí")
     fee_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name="Số tiền lệ phí")
+    allow_active = models.BooleanField(default=True, verbose_name="Hiển thị cho SV đang học")
+    allow_graduated = models.BooleanField(default=False, verbose_name="Hiển thị cho Cựu sinh viên")
     is_active = models.BooleanField(default=True, verbose_name="Đang hoạt động")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

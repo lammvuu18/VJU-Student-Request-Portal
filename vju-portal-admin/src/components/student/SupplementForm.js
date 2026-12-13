@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../services/api';
-import { formatDateTime } from '../../utils/format';
+import { formatDateTime, formatFileSize } from '../../utils/format';
+import FilePreviewModal from '../common/FilePreviewModal';
 import './StudentPages.css';
 
 const parseFormats = (allowed) =>
@@ -17,7 +18,25 @@ function SupplementForm() {
   const [loadError, setLoadError] = useState('');
   // { [config_id]: File[] }
   const [filesByConfig, setFilesByConfig] = useState({});
+  const [previewFile, setPreviewFile] = useState(null);
   const [error, setError] = useState('');
+
+  const handleOpenPreview = (file) => {
+    if (!file) return;
+    if (previewFile?.url) URL.revokeObjectURL(previewFile.url);
+    setPreviewFile({ file, url: URL.createObjectURL(file) });
+  };
+
+  const handleClosePreview = () => {
+    if (previewFile?.url) URL.revokeObjectURL(previewFile.url);
+    setPreviewFile(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewFile?.url) URL.revokeObjectURL(previewFile.url);
+    };
+  }, [previewFile]);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -119,6 +138,9 @@ function SupplementForm() {
   }
 
   const isWaitingSupplement = request.internal_status === 'Cần bổ sung';
+  const isSupplementExpired = Boolean(
+    request.supplement_deadline && new Date(request.supplement_deadline).getTime() < Date.now()
+  );
 
   return (
     <div className="supplement-page-container">
@@ -149,9 +171,11 @@ function SupplementForm() {
           </div>
         </div>
 
-        {!isWaitingSupplement && (
-          <div style={{ fontSize: 14, color: '#B91C1C' }}>
-            Yêu cầu không ở trạng thái cần bổ sung (hiện tại: {request.internal_status}).
+        {(!isWaitingSupplement || isSupplementExpired) && (
+          <div style={{ fontSize: 14, color: '#B91C1C', fontWeight: 500 }}>
+            {isSupplementExpired
+              ? 'Đã quá thời hạn bổ sung hồ sơ (5 ngày). Yêu cầu đã bị đóng, bạn không thể nộp bổ sung.'
+              : `Yêu cầu không ở trạng thái cần bổ sung (hiện tại: ${request.internal_status}).`}
           </div>
         )}
 
@@ -201,12 +225,33 @@ function SupplementForm() {
                     }}
                   >
                     <span style={{ color: '#059669', fontSize: 16 }}>✓</span>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: '#065F46' }}>
-                      {file.name} ({(file.size / 1024).toFixed(1)} KB)
+                    <span
+                      style={{ fontSize: 13, fontWeight: 600, color: '#065F46', cursor: 'pointer', textDecoration: 'underline' }}
+                      title="Bấm để xem trước"
+                      onClick={() => handleOpenPreview(file)}
+                    >
+                      {file.name} ({formatFileSize(file.size)})
                     </span>
                     <button
                       type="button"
-                      style={{ marginLeft: 12, background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}
+                      onClick={() => handleOpenPreview(file)}
+                      style={{
+                        marginLeft: 'auto',
+                        padding: '3px 9px',
+                        borderRadius: 6,
+                        border: '1px solid #10B981',
+                        background: '#FFFFFF',
+                        color: '#047857',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Xem trước
+                    </button>
+                    <button
+                      type="button"
+                      style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}
                       onClick={() => removeFile(config.config_id, idx)}
                     >
                       ✕
@@ -237,12 +282,18 @@ function SupplementForm() {
           <button
             type="submit"
             className="btn-supplement-submit"
-            disabled={submitting || !isWaitingSupplement || configs.length === 0}
+            disabled={submitting || !isWaitingSupplement || isSupplementExpired || configs.length === 0}
           >
             <span>{submitting ? 'Đang gửi...' : 'Nộp bổ sung →'}</span>
           </button>
         </div>
       </form>
+
+      <FilePreviewModal
+        file={previewFile?.file}
+        url={previewFile?.url}
+        onClose={handleClosePreview}
+      />
     </div>
   );
 }

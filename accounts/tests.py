@@ -105,17 +105,35 @@ class AuthRoleTestCase(TestCase):
         self.assertFalse(data['success'])
         self.assertEqual(data['error']['code'], 'EMAIL_NOT_REGISTERED')
 
-    def test_student_dismissed_denied(self):
-        """Sinh viên bị thôi học không được phép đăng nhập"""
+    def test_student_dismissed_can_login_but_cannot_submit_new_request(self):
+        """TC_AUTH_004: Sinh viên bị thôi học đăng nhập được để xem lịch sử nhưng bị khóa nộp đơn mới (403 ACCOUNT_DISMISSED)"""
         res = self.client.post(
             '/api/auth/google',
             data=json.dumps({'google_token': 'dismissed@st.vju.ac.vn'}),
             content_type='application/json'
         )
-        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.status_code, 200)
         data = res.json()
-        self.assertFalse(data['success'])
-        self.assertEqual(data['error']['code'], 'ACCOUNT_DISMISSED')
+        self.assertTrue(data['success'])
+        self.assertEqual(data['data']['user']['academic_status'], 'dismissed')
+
+        token = data['data']['access_token']
+        headers = {'HTTP_AUTHORIZATION': f'Bearer {token}'}
+        # Được xem danh sách đơn lịch sử
+        list_res = self.client.get('/api/requests', **headers)
+        self.assertEqual(list_res.status_code, 200)
+
+        # Bị khóa quyền nộp yêu cầu mới
+        create_res = self.client.post(
+            '/api/requests',
+            data=json.dumps({'type_id': 1, 'form_data': {'purpose': 'Vay vốn'}}),
+            content_type='application/json',
+            **headers,
+        )
+        self.assertEqual(create_res.status_code, 403)
+        err_body = create_res.json()
+        self.assertFalse(err_body['success'])
+        self.assertEqual(err_body['error']['code'], 'ACCOUNT_DISMISSED')
 
     def test_student_cannot_login_with_password(self):
         """Sinh viên KHÔNG ĐƯỢC PHÉP đăng nhập bằng mật khẩu"""

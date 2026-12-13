@@ -37,7 +37,8 @@ from .request_views import (
 )
 from .services import (
     AcademicMSService, ExternalServiceError, build_qr_code_data,
-    compute_sla_metrics, generate_decision_pdf, generate_result_pdf, generate_verification_code,
+    compute_sla_metrics, compute_sub_sla_metrics, generate_decision_pdf, generate_result_pdf,
+    generate_verification_code,
 )
 from .views import _get_authenticated_user, _json_error, _read_json_object
 
@@ -76,6 +77,9 @@ def staff_inbox_view(request):
         return _json_error("UNAUTHORIZED", "Chưa đăng nhập.", status=401)
     if user.role not in ("dept_head", "staff") or not user.department_id:
         return _json_error("FORBIDDEN", "Bạn không có quyền truy cập hộp thư cán bộ.", status=403)
+
+    from .services import expire_overdue_supplements
+    expire_overdue_supplements()
 
     page = _parse_positive_int(request.GET.get("page"), default=1)
     limit = _parse_positive_int(request.GET.get("limit"), default=DEFAULT_LIMIT)
@@ -133,10 +137,47 @@ def staff_inbox_view(request):
         except ValueError:
             return _json_error("INVALID_PARAM", "type_id phải là số nguyên.", status=400)
 
-    filtered_qs = filtered_qs.order_by("-created_at", "-request_id")
-    total = filtered_qs.count()
-    offset = (page - 1) * limit
-    page_items = filtered_qs[offset:offset + limit] if offset < total else []
+    from_date_param = request.GET.get("from_date", "").strip()
+    if from_date_param:
+        parsed_from = parse_date(from_date_param)
+        if not parsed_from:
+            return _json_error("INVALID_PARAM", "from_date phải có định dạng YYYY-MM-DD.", status=400)
+        filtered_qs = filtered_qs.filter(created_at__date__gte=parsed_from)
+
+    to_date_param = request.GET.get("to_date", "").strip()
+    if to_date_param:
+        parsed_to = parse_date(to_date_param)
+        if not parsed_to:
+            return _json_error("INVALID_PARAM", "to_date phải có định dạng YYYY-MM-DD.", status=400)
+        filtered_qs = filtered_qs.filter(created_at__date__lte=parsed_to)
+
+    sort_param = request.GET.get("sort", "").strip().lower()
+    if sort_param == "oldest":
+        filtered_qs = filtered_qs.order_by("created_at", "request_id")
+    else:
+        filtered_qs = filtered_qs.order_by("-created_at", "-request_id")
+
+    if sort_param == "sla_asc":
+        # Sắp xếp ưu tiên đơn đang mở có SLA còn lại ít nhất / quá hạn lên đầu (TC_M1_040)
+        all_filtered = list(filtered_qs)
+        total = len(all_filtered)
+        sla_cache = {}
+        for item in all_filtered:
+            is_closed_item = item.status in INBOX_CLOSED_STATUSES
+            sla_cache[item.request_id] = (None, False, False) if is_closed_item else compute_sla_metrics(item, now=now)
+
+        def _sla_sort_key(item):
+            rem_h, _, _ = sla_cache[item.request_id]
+            has_sla = item.status not in INBOX_CLOSED_STATUSES and rem_h is not None
+            return (0 if has_sla else 1, rem_h if has_sla else float("inf"), -item.request_id)
+
+        all_filtered.sort(key=_sla_sort_key)
+        offset = (page - 1) * limit
+        page_items = all_filtered[offset:offset + limit] if offset < total else []
+    else:
+        total = filtered_qs.count()
+        offset = (page - 1) * limit
+        page_items = filtered_qs[offset:offset + limit] if offset < total else []
 
     data = []
     for r in page_items:
@@ -144,6 +185,11 @@ def staff_inbox_view(request):
         is_closed = r.status in INBOX_CLOSED_STATUSES
         # Đơn đã kết thúc không còn tính SLA
         rem_hours, is_overdue, _ = (None, False, False) if is_closed else compute_sla_metrics(r, now=now)
+        sub_sla = (
+            {"level": None, "days": None, "deadline": None, "remaining_hours": None, "is_overdue": False}
+            if is_closed
+            else compute_sub_sla_metrics(r, now=now)
+        )
         transferred_away = bool(r.transferred_to_dept_id) and r.transferred_to_dept_id != user.department_id
         data.append({
             "request_id": r.request_id,
@@ -166,6 +212,11 @@ def staff_inbox_view(request):
             "sla_deadline": _format_datetime(r.sla_deadline),
             "sla_remaining_hours": rem_hours,
             "is_overdue": is_overdue,
+            "sub_sla_level": sub_sla["level"],
+            "sub_sla_days": sub_sla["days"],
+            "sub_sla_deadline": _format_datetime(sub_sla["deadline"]),
+            "sub_sla_remaining_hours": sub_sla["remaining_hours"],
+            "sub_sla_is_overdue": sub_sla["is_overdue"],
             "created_at": _format_datetime(r.created_at),
         })
 
@@ -569,7 +620,9 @@ def staff_reject_request_view(request, request_id):
         status_before = req.internal_status
         req.status = "Từ chối"
         req.internal_status = "Từ chối"
-        req.save(update_fields=["status", "internal_status", "updated_at"])
+        req.sla_paused_at = None
+        req.supplement_deadline = None
+        req.save(update_fields=["status", "internal_status", "sla_paused_at", "supplement_deadline", "updated_at"])
 
         StateAuditLog.objects.create(
             request=req,

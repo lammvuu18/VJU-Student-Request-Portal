@@ -10,6 +10,11 @@ def _forbidden_error():
     return _json_error("FORBIDDEN", "Bạn không có quyền truy cập.", status=403)
 
 
+def _student_academic_status(user) -> str:
+    reg = getattr(user, "student_registry", None)
+    return (getattr(reg, "academic_status", None) or "active").strip().lower()
+
+
 @require_http_methods(["GET"])
 def procedure_catalog_view(request):
     """
@@ -33,6 +38,12 @@ def procedure_catalog_view(request):
         is_active=True,
         department__is_active=True
     ).select_related("department")
+
+    # Cựu sinh viên (graduated) chỉ thấy các thủ tục sau tốt nghiệp (allow_graduated=True)
+    if _student_academic_status(user) == "graduated":
+        procedures_qs = procedures_qs.filter(allow_graduated=True)
+    else:
+        procedures_qs = procedures_qs.filter(allow_active=True)
 
     # Test 1.2 & 1.3: Lọc theo department_id
     if department_id_param:
@@ -111,6 +122,20 @@ def procedure_detail_view(request, type_id):
     # Test 2.5: Thủ tục đã bị ẩn (is_active = False)
     if not procedure.is_active or (procedure.department and not procedure.department.is_active):
         return _json_error("PROCEDURE_INACTIVE", "Thủ tục không khả dụng.", status=404)
+
+    academic_status = _student_academic_status(user)
+    if academic_status == "graduated" and not procedure.allow_graduated:
+        return _json_error(
+            "PROCEDURE_NOT_ELIGIBLE",
+            "Thủ tục này chỉ dành cho sinh viên đang theo học, không áp dụng cho cựu sinh viên.",
+            status=403,
+        )
+    if academic_status != "graduated" and not procedure.allow_active:
+        return _json_error(
+            "PROCEDURE_NOT_ELIGIBLE",
+            "Thủ tục này chỉ áp dụng cho cựu sinh viên (đã tốt nghiệp).",
+            status=403,
+        )
 
     # Lấy danh sách form_fields và attachment_configs theo display_order
     form_fields = procedure.form_fields.all().order_by("display_order", "field_id")

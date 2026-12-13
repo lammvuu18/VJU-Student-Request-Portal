@@ -27,7 +27,29 @@ function AdminLayout({ children }) {
             {({ isActive }) => (
               <>
                 {isActive && <div className="admin-sidebar-indicator" />}
-                <span style={{ flex: '1 1 0' }}>Tài khoản &amp; phân quyền</span>
+                <span style={{ flex: '1 1 0' }}>Tài khoản và phân quyền</span>
+              </>
+            )}
+          </NavLink>
+          <NavLink
+            to="/admin/dashboard"
+            className={({ isActive }) => `admin-sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && <div className="admin-sidebar-indicator" />}
+                <span style={{ flex: '1 1 0' }}>Dashboard</span>
+              </>
+            )}
+          </NavLink>
+          <NavLink
+            to="/admin/holidays"
+            className={({ isActive }) => `admin-sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && <div className="admin-sidebar-indicator" />}
+                <span style={{ flex: '1 1 0' }}>Ngày nghỉ</span>
               </>
             )}
           </NavLink>

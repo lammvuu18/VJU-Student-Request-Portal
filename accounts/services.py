@@ -322,6 +322,93 @@ def compute_sla_metrics(req, now: datetime = None):
     return remaining_hours, is_overdue, is_due_today
 
 
+SUB_SLA_L2_STATUSES = {
+    "Chờ TP phê duyệt",
+    "Chờ TP duyệt",
+    "Chờ TP ký duyệt",
+    "Chờ TP KHTC duyệt",
+}
+SUB_SLA_L3_STATUSES = {
+    "Chờ HT ký số",
+    "Chờ HT phê duyệt",
+    "Chờ ký số",
+}
+SUB_SLA_CLOSED_STATUSES = {"Đã xử lý", "Đã duyệt", "Từ chối", "Đã hủy"}
+
+
+def compute_sub_sla_metrics(req, now: datetime = None) -> dict:
+    """
+    Tính hạn Sub-SLA độc lập cho từng cấp duyệt (L1: Chuyên viên, L2: Trưởng phòng, L3: Hiệu trưởng)
+    dựa trên cấu hình sub_sla_l1_days / sub_sla_l2_days / sub_sla_l3_days của ProcedureType (TC_M7_004).
+    """
+    from .models import StateAuditLog
+
+    empty = {
+        "level": None,
+        "days": None,
+        "deadline": None,
+        "remaining_hours": None,
+        "is_overdue": False,
+    }
+    if not req or req.status in SUB_SLA_CLOSED_STATUSES or req.internal_status in SUB_SLA_CLOSED_STATUSES:
+        return empty
+
+    proc = getattr(req, "procedure_type", None)
+    if not proc:
+        return empty
+
+    now = now or timezone.now()
+    internal_status = (req.internal_status or "").strip()
+
+    if internal_status in SUB_SLA_L3_STATUSES:
+        level = "L3"
+        sub_days = proc.sub_sla_l3_days
+        stage_log = (
+            StateAuditLog.objects.filter(request=req, action="submit_for_signature")
+            .order_by("-log_id")
+            .first()
+        )
+        stage_start = stage_log.created_at if stage_log else (req.updated_at or req.created_at)
+    elif internal_status in SUB_SLA_L2_STATUSES or internal_status.startswith("Chờ TP"):
+        level = "L2"
+        sub_days = proc.sub_sla_l2_days
+        stage_log = (
+            StateAuditLog.objects.filter(request=req)
+            .filter(status_after__startswith="Chờ TP")
+            .order_by("-log_id")
+            .first()
+        )
+        stage_start = stage_log.created_at if stage_log else (req.updated_at or req.created_at)
+    else:
+        level = "L1"
+        sub_days = proc.sub_sla_l1_days
+        assign_log = (
+            StateAuditLog.objects.filter(request=req, action="assign")
+            .order_by("-log_id")
+            .first()
+        )
+        stage_start = assign_log.created_at if assign_log else req.created_at
+
+    if not sub_days or sub_days <= 0 or not stage_start:
+        return {**empty, "level": level, "days": sub_days}
+
+    sub_deadline = calculate_sla_deadline(stage_start, int(sub_days))
+    if req.sla_paused_at:
+        remaining_hours = int((sub_deadline - req.sla_paused_at).total_seconds() // 3600)
+        is_overdue = False
+    else:
+        remaining_hours = int((sub_deadline - now).total_seconds() // 3600)
+        is_overdue = now > sub_deadline
+
+    return {
+        "level": level,
+        "days": int(sub_days),
+        "deadline": sub_deadline,
+        "remaining_hours": remaining_hours,
+        "is_overdue": is_overdue,
+    }
+
+
 MAGIC_SIGNATURES = {
     "pdf": (b"%PDF", "application/pdf"),
     "jpg": (b"\xff\xd8\xff", "image/jpeg"),
@@ -527,9 +614,104 @@ def build_qr_code_data(verification_code: str) -> str:
     return f"{base_url}/{verification_code}"
 
 
+def _extract_template_lines(template_file_path: str):
+    """
+    Đọc các đoạn văn bản từ tệp mẫu .docx / .html / .txt lưu trong Django storage.
+    Trả về list[str] hoặc None nếu file không tồn tại/không đọc được.
+    """
+    if not template_file_path:
+        return None
+    normalized_path = template_file_path.lstrip("/")
+    storage_path = None
+    for candidate in (template_file_path, normalized_path):
+        try:
+            if default_storage.exists(candidate):
+                storage_path = candidate
+                break
+        except Exception:
+            continue
+    if not storage_path:
+        return None
+
+    try:
+        with default_storage.open(storage_path, "rb") as f:
+            raw = f.read()
+    except Exception:
+        return None
+
+    lower = storage_path.lower()
+    if lower.endswith(".docx") or raw[:2] == b"PK":
+        import xml.etree.ElementTree as ET
+        import zipfile
+
+        try:
+            with zipfile.ZipFile(BytesIO(raw), "r") as zf:
+                if "word/document.xml" not in zf.namelist():
+                    return None
+                root = ET.fromstring(zf.read("word/document.xml"))
+            lines = []
+            for p_el in root.iter():
+                if p_el.tag.endswith("}p") or p_el.tag == "p":
+                    texts = [
+                        t.text or ""
+                        for t in p_el.iter()
+                        if t.tag.endswith("}t") or t.tag == "t"
+                    ]
+                    line = "".join(texts).strip()
+                    if line:
+                        lines.append(line)
+            return lines or None
+        except Exception:
+            return None
+
+    text = raw.decode("utf-8", errors="replace")
+    if lower.endswith((".html", ".htm")):
+        import html as html_mod
+        import re as re_mod
+
+        text = re_mod.sub(r"(?is)<(script|style).*?>.*?</\1>", "", text)
+        text = re_mod.sub(r"(?i)<\s*(br|/p|/div|/li|/h[1-6]|/tr)\s*/?>", "\n", text)
+        text = re_mod.sub(r"<[^>]+>", "", text)
+        text = html_mod.unescape(text)
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return lines or None
+
+
+def _render_template_placeholders(lines, context: dict):
+    import re as re_mod
+
+    lower_ctx = {str(k).strip().lower(): ("" if v is None else str(v)) for k, v in context.items()}
+
+    def _replace_match(match):
+        key = match.group(1).strip().lower()
+        return lower_ctx.get(key, match.group(0))
+
+    return [re_mod.sub(r"\{\{\s*([^{}]+?)\s*\}\}", _replace_match, line) for line in lines]
+
+
+def _wrap_pdf_line(text: str, font_name: str, font_size: int, max_width: float):
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    words = str(text).split()
+    if not words:
+        return [""]
+    wrapped = []
+    current = words[0]
+    for word in words[1:]:
+        trial = f"{current} {word}"
+        if stringWidth(trial, font_name, font_size) <= max_width:
+            current = trial
+        else:
+            wrapped.append(current)
+            current = word
+    wrapped.append(current)
+    return wrapped
+
+
 def generate_result_pdf(req, verification_code: str, qr_code_data: str, issued_at=None) -> str:
     """
     Tạo file PDF kết quả kèm mã QR bằng reportlab + qrcode và lưu vào Django storage.
+    Nếu thủ tục có cấu hình tệp template (.docx/.html) đã upload, tự động trộn biến {{...}} vào PDF.
     Trả về đường dẫn tương đối trong storage (Result.pdf_file_path).
     """
     reg = req.user.student_registry
@@ -540,6 +722,7 @@ def generate_result_pdf(req, verification_code: str, qr_code_data: str, issued_a
     cohort = reg.cohort if reg else form_data.get("cohort", "")
     major = reg.major if reg else form_data.get("major", "")
     purpose = req.purpose or form_data.get("purpose", "")
+    issued_local = timezone.localtime(issued_at or timezone.now())
 
     qr_img = qrcode.make(qr_code_data)
     qr_buffer = BytesIO()
@@ -555,45 +738,97 @@ def generate_result_pdf(req, verification_code: str, qr_code_data: str, issued_a
     c.setAuthor("Trường Đại học Việt Nhật (VJU)")
     c.setSubject(f"{student_name} - {mssv} - {purpose}")
 
-    c.setFont(font_name, 14)
-    c.drawCentredString(width / 2, height - 60, "ĐẠI HỌC QUỐC GIA HÀ NỘI")
-    c.drawCentredString(width / 2, height - 80, "TRƯỜNG ĐẠI HỌC VIỆT NHẬT")
+    template_lines = _extract_template_lines(getattr(req.procedure_type, "template_file_path", None))
+    if template_lines:
+        context = {
+            "ho_ten": student_name,
+            "full_name": student_name,
+            "student_name": student_name,
+            "mssv": mssv,
+            "ma_sv": mssv,
+            "lop": class_name,
+            "class_name": class_name,
+            "khoa": cohort,
+            "cohort": cohort,
+            "nganh": major,
+            "major": major,
+            "email": req.user.email,
+            "muc_dich": purpose,
+            "purpose": purpose,
+            "ngay_ky": issued_local.strftime("%d/%m/%Y"),
+            "ngay_cap": issued_local.strftime("%d/%m/%Y"),
+            "ma_ho_so": req.request_code,
+            "request_code": req.request_code,
+            "ma_xac_minh": verification_code,
+            "verification_code": verification_code,
+            "ten_thu_tuc": req.procedure_type.name,
+        }
+        for k, v in form_data.items():
+            if v is not None:
+                context[str(k)] = str(v)
 
-    c.setFont(font_name, 16)
-    c.drawCentredString(width / 2, height - 130, req.procedure_type.name.upper())
+        rendered_lines = _render_template_placeholders(template_lines, context)
+        c.setFont(font_name, 14)
+        c.drawCentredString(width / 2, height - 55, "ĐẠI HỌC QUỐC GIA HÀ NỘI")
+        c.drawCentredString(width / 2, height - 75, "TRƯỜNG ĐẠI HỌC VIỆT NHẬT")
+        c.setFont(font_name, 15)
+        c.drawCentredString(width / 2, height - 115, req.procedure_type.name.upper())
 
-    c.setFont(font_name, 12)
-    y = height - 180
-    lines = [
-        f"Mã hồ sơ: {req.request_code}",
-        f"Họ và tên sinh viên: {student_name}",
-        f"Mã số sinh viên (MSSV): {mssv}",
-        f"Lớp: {class_name}    Khóa: {cohort}",
-        f"Ngành đào tạo: {major}",
-        f"Email: {req.user.email}",
-    ]
-    if purpose:
-        lines.append(f"Mục đích: {purpose}")
-    for key, val in form_data.items():
-        if key not in ("full_name", "mssv", "class_name", "cohort", "major", "email", "purpose") and val:
-            label_map = {
-                "company_name": "Đơn vị tiếp nhận thực tập",
-                "company_address": "Địa chỉ đơn vị thực tập",
-                "internship_from": "Thực tập từ ngày",
-                "internship_to": "Thực tập đến ngày",
-                "course_name": "Học phần thực tập",
-                "result_preference": "Hình thức nhận kết quả",
-                "ho_khau": "Hộ khẩu thường trú",
-                "noi_dk_nvqs": "Nơi đăng ký NVQS",
-                "thoi_gian_dao_tao": "Thời gian đào tạo dự kiến",
-            }
-            lines.append(f"{label_map.get(key, key)}: {val}")
-    lines.append(f"Mã xác minh: {verification_code}")
-    lines.append(f"Ngày cấp: {timezone.localtime(issued_at or timezone.now()).strftime('%Y-%m-%d')}")
+        c.setFont(font_name, 12)
+        y = height - 155
+        max_text_width = width - 120
+        for raw_line in rendered_lines:
+            for line in _wrap_pdf_line(raw_line, font_name, 12, max_text_width):
+                if y < 190:
+                    break
+                c.drawString(60, y, line)
+                y -= 22
 
-    for line in lines:
-        c.drawString(60, y, str(line))
-        y -= 24
+        c.setFont(font_name, 10)
+        c.drawString(60, 110, f"Mã hồ sơ: {req.request_code}")
+        c.drawString(60, 94, f"Mã xác minh: {verification_code}")
+        c.drawString(60, 78, f"Ngày cấp: {issued_local.strftime('%d/%m/%Y')}")
+    else:
+        c.setFont(font_name, 14)
+        c.drawCentredString(width / 2, height - 60, "ĐẠI HỌC QUỐC GIA HÀ NỘI")
+        c.drawCentredString(width / 2, height - 80, "TRƯỜNG ĐẠI HỌC VIỆT NHẬT")
+
+        c.setFont(font_name, 16)
+        c.drawCentredString(width / 2, height - 130, req.procedure_type.name.upper())
+
+        c.setFont(font_name, 12)
+        y = height - 180
+        lines = [
+            f"Mã hồ sơ: {req.request_code}",
+            f"Họ và tên sinh viên: {student_name}",
+            f"Mã số sinh viên (MSSV): {mssv}",
+            f"Lớp: {class_name}    Khóa: {cohort}",
+            f"Ngành đào tạo: {major}",
+            f"Email: {req.user.email}",
+        ]
+        if purpose:
+            lines.append(f"Mục đích: {purpose}")
+        for key, val in form_data.items():
+            if key not in ("full_name", "mssv", "class_name", "cohort", "major", "email", "purpose") and val:
+                label_map = {
+                    "company_name": "Đơn vị tiếp nhận thực tập",
+                    "company_address": "Địa chỉ đơn vị thực tập",
+                    "internship_from": "Thực tập từ ngày",
+                    "internship_to": "Thực tập đến ngày",
+                    "course_name": "Học phần thực tập",
+                    "result_preference": "Hình thức nhận kết quả",
+                    "copies": "Số bản sao (bản cứng)",
+                    "ho_khau": "Hộ khẩu thường trú",
+                    "noi_dk_nvqs": "Nơi đăng ký NVQS",
+                    "thoi_gian_dao_tao": "Thời gian đào tạo dự kiến",
+                }
+                lines.append(f"{label_map.get(key, key)}: {val}")
+        lines.append(f"Mã xác minh: {verification_code}")
+        lines.append(f"Ngày cấp: {issued_local.strftime('%Y-%m-%d')}")
+
+        for line in lines:
+            c.drawString(60, y, str(line))
+            y -= 24
 
     c.drawImage(ImageReader(qr_buffer), width - 180, 60, width=110, height=110)
     c.setFont(font_name, 9)
@@ -916,3 +1151,63 @@ def ensure_result_pdf(result) -> bool:
     result.pdf_file_path = path
     result.save(update_fields=["pdf_file_path"])
     return True
+
+
+def expire_overdue_supplements(queryset=None, now=None) -> int:
+    """
+    Tự động đóng/từ chối các đơn ở trạng thái 'Cần bổ sung' đã vượt quá supplement_deadline (5 ngày).
+    Dùng chung cho cả job định kỳ process_deadlines lẫn kiểm tra trực tiếp khi SV/cán bộ thao tác (TC_M1_027).
+    """
+    from django.db import transaction
+    from .models import Notification, Request, StateAuditLog
+
+    now = now or timezone.now()
+    base_qs = queryset if queryset is not None else Request.objects.all()
+    expired_requests = list(
+        base_qs.filter(
+            internal_status="Cần bổ sung",
+            supplement_deadline__isnull=False,
+            supplement_deadline__lt=now,
+        ).select_related("user")
+    )
+    count = 0
+    for req in expired_requests:
+        with transaction.atomic():
+            locked = Request.objects.select_for_update().select_related("user").filter(pk=req.pk).first()
+            if (
+                not locked
+                or locked.internal_status != "Cần bổ sung"
+                or not locked.supplement_deadline
+                or locked.supplement_deadline >= now
+            ):
+                continue
+            status_before = locked.internal_status
+            locked.status = "Từ chối"
+            locked.internal_status = "Từ chối"
+            locked.sla_paused_at = None
+            locked.supplement_deadline = None
+            locked.save(
+                update_fields=[
+                    "status",
+                    "internal_status",
+                    "sla_paused_at",
+                    "supplement_deadline",
+                    "updated_at",
+                ]
+            )
+            StateAuditLog.objects.create(
+                request=locked,
+                performed_by=None,
+                action="supplement_expired",
+                note="Quá thời hạn bổ sung hồ sơ (5 ngày)",
+                status_before=status_before,
+                status_after="Từ chối",
+            )
+            Notification.objects.create(
+                user=locked.user,
+                request=locked,
+                title="Yêu cầu bị từ chối do quá hạn bổ sung",
+                message=f"Yêu cầu {locked.request_code} đã bị từ chối do quá thời hạn bổ sung hồ sơ.",
+            )
+            count += 1
+    return count

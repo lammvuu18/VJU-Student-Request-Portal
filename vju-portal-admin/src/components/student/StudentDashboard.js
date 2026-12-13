@@ -44,6 +44,7 @@ function StudentDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const user = getCurrentUser() || {};
+  const isDismissed = user.academic_status === 'dismissed';
   const firstName = (user.full_name || user.name || '').trim().split(' ').slice(-1)[0] || 'bạn';
 
   useEffect(() => {
@@ -123,18 +124,70 @@ function StudentDashboard() {
     <div className="student-overview-page">
       {/* Top Greeting & Action Header */}
       <div className="overview-header-row">
-        <h1 className="overview-greeting-title">Chào {firstName}, ngày mới tốt lành!</h1>
-        <button
-          className="btn-new-request"
-          onClick={() => navigate('/student/procedures')}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="12" y1="5" x2="12" y2="19" />
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-          <span>Nộp yêu cầu mới</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <h1 className="overview-greeting-title">Chào {firstName}, ngày mới tốt lành!</h1>
+          {user.academic_status === 'graduated' && (
+            <span
+              style={{
+                background: '#EEF2FF',
+                color: '#4338CA',
+                border: '1px solid #C7D2FE',
+                borderRadius: 999,
+                padding: '4px 12px',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              Chế độ Cựu sinh viên (Alumni)
+            </span>
+          )}
+          {isDismissed && (
+            <span
+              style={{
+                background: '#FEF2F2',
+                color: '#B91C1C',
+                border: '1px solid #FCA5A5',
+                borderRadius: 999,
+                padding: '4px 12px',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              Buộc thôi học — Chỉ xem lịch sử
+            </span>
+          )}
+        </div>
+        {!isDismissed && (
+          <button
+            className="btn-new-request"
+            onClick={() => navigate('/student/procedures')}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            <span>Nộp yêu cầu mới</span>
+          </button>
+        )}
       </div>
+
+      {isDismissed && (
+        <div
+          role="alert"
+          style={{
+            background: '#FEF2F2',
+            border: '1px solid #FCA5A5',
+            color: '#991B1B',
+            borderRadius: 10,
+            padding: '12px 16px',
+            marginBottom: 16,
+            fontSize: 13.5,
+            lineHeight: 1.5,
+          }}
+        >
+          <strong>Tài khoản sinh viên đã bị đình chỉ/buộc thôi học:</strong> Bạn vẫn có thể xem lại lịch sử và chi tiết các hồ sơ đã nộp trước đây, nhưng quyền tạo/nộp yêu cầu mới đã bị khóa. Vui lòng liên hệ Phòng Đào tạo để được hỗ trợ.
+        </div>
+      )}
 
       {/* 5 Status Cards */}
       <div className="overview-stat-row">

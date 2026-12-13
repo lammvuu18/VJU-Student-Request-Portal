@@ -122,7 +122,8 @@ function ProcedureList() {
     }
   }
 
-  const [proceduresList, setProceduresList] = useState(initialProcedures);
+  const [proceduresList, setProceduresList] = useState([]);
+  const [loadingList, setLoadingList] = useState(true);
   const [filterDept, setFilterDept] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -182,6 +183,10 @@ function ProcedureList() {
     };
     const isActive = p.is_active !== undefined ? Boolean(p.is_active) : p.status === 'active';
     const feeVal = p.is_fee_required && p.fee_amount ? `${Number(p.fee_amount).toLocaleString('vi-VN')} VNĐ` : 'Miễn phí';
+    const subParts = [];
+    if (p.sub_sla_l1_days) subParts.push(`L1: ${p.sub_sla_l1_days}`);
+    if ((p.approval_levels || 1) >= 2 && p.sub_sla_l2_days) subParts.push(`L2: ${p.sub_sla_l2_days}`);
+    if ((p.approval_levels || 1) >= 3 && p.sub_sla_l3_days) subParts.push(`L3: ${p.sub_sla_l3_days}`);
     return {
       id: p.type_id || p.id,
       type_id: p.type_id || p.id,
@@ -189,6 +194,7 @@ function ProcedureList() {
       department: deptMap[p.department_code] || deptMap[p.department_name] || p.department_name || p.department || 'Phòng Đào tạo',
       approvalLevels: `${p.approval_levels || 1} cấp`,
       sla: `${p.sla_total_days || 3} ngày`,
+      subSlaSummary: subParts.join(' · '),
       fee: p.fee || feeVal,
       status: isActive ? 'active' : 'paused',
       statusLabel: isActive ? 'Hoạt động' : 'Tạm dừng',
@@ -197,14 +203,20 @@ function ProcedureList() {
 
   useEffect(() => {
     let mounted = true;
+    setLoadingList(true);
     api.admin
       .getProcedures()
       .then((res) => {
-        if (mounted && res && Array.isArray(res.data) && res.data.length > 0) {
+        if (mounted && res && Array.isArray(res.data)) {
           setProceduresList(res.data.map(mapBackendProc));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mounted) setProceduresList(initialProcedures);
+      })
+      .finally(() => {
+        if (mounted) setLoadingList(false);
+      });
     return () => {
       mounted = false;
     };
@@ -344,7 +356,7 @@ function ProcedureList() {
           <button
             type="button"
             className="admin-btn-add-proc"
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={() => navigate('/admin/procedures/new')}
           >
             + Thêm thủ tục
           </button>
@@ -463,7 +475,14 @@ function ProcedureList() {
                   <div className="admin-proc-td-cell col-name">{row.name}</div>
                   <div className="admin-proc-td-cell col-dept">{row.department}</div>
                   <div className="admin-proc-td-cell col-levels">{row.approvalLevels}</div>
-                  <div className="admin-proc-td-cell col-sla">{row.sla}</div>
+                  <div className="admin-proc-td-cell col-sla">
+                    <div>{row.sla}</div>
+                    {row.subSlaSummary && (
+                      <div style={{ fontSize: 11, color: '#6B7280', marginTop: 2 }}>
+                        {row.subSlaSummary}
+                      </div>
+                    )}
+                  </div>
                   <div className="admin-proc-td-cell col-fee">{row.fee}</div>
 
                   {/* Status Badge */}
@@ -487,7 +506,7 @@ function ProcedureList() {
                     <button
                       type="button"
                       className="btn-admin-edit-proc"
-                      onClick={() => navigate('/admin/procedures/edit')}
+                      onClick={() => navigate(`/admin/procedures/edit/${row.id}`)}
                     >
                       Chỉnh sửa
                     </button>
@@ -500,7 +519,7 @@ function ProcedureList() {
 
             {paginatedProcedures.length === 0 && (
               <div style={{ padding: '24px 8px', textAlign: 'center', color: '#6B7280', fontSize: 13 }}>
-                Không tìm thấy thủ tục nào phù hợp với bộ lọc.
+                {loadingList ? 'Đang tải danh sách thủ tục...' : 'Không tìm thấy thủ tục nào phù hợp với bộ lọc.'}
               </div>
             )}
           </div>

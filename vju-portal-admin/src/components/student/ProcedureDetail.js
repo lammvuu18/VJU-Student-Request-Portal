@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import api from '../../services/api';
+import api, { getCurrentUser } from '../../services/api';
 import { isInternshipProcedure, isStudentCertProcedure } from '../../utils/format';
 import { procedures } from '../../data/mockData';
 import './StudentPages.css';
@@ -8,6 +8,7 @@ import './StudentPages.css';
 function ProcedureDetail() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const isDismissed = (getCurrentUser() || {}).academic_status === 'dismissed';
 
   // Dữ liệu mặc định từ mockData
   const defaultProcedure = procedures.find(p => p.id === parseInt(id) || p.type_id === parseInt(id)) || procedures[0];
@@ -183,9 +184,13 @@ function ProcedureDetail() {
           <button
             type="button"
             className="pdetail-btn-submit"
-            onClick={() => navigate(`/student/request/new/${procedure.id || procedure.type_id}`)}
+            disabled={isDismissed}
+            style={isDismissed ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+            onClick={() => {
+              if (!isDismissed) navigate(`/student/request/new/${procedure.id || procedure.type_id}`);
+            }}
           >
-            Nộp giấy tờ →
+            {isDismissed ? 'Đã khóa nộp đơn' : 'Nộp giấy tờ →'}
           </button>
         </div>
       </div>

@@ -220,7 +220,7 @@ function PrincipalDecisionDetail() {
               wordWrap: 'break-word',
             }}
           >
-            ← Danh sách quyết định
+            ← Tất cả quyết định
           </div>
         </button>
       </div>

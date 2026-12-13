@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../../services/api';
-import { procedures as defaultProcedures } from '../../data/mockData';
+import api, { getCurrentUser } from '../../services/api';
 import './StudentPages.css';
 
 const SECTIONS = [
@@ -57,8 +56,11 @@ function ProcedureCatalog() {
   const navigate = useNavigate();
   const [activeCategory, setActiveCategory] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const [procedureList, setProcedureList] = useState(defaultProcedures);
+  const [procedureList, setProcedureList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const currentUser = getCurrentUser() || {};
+  const isAlumni = currentUser.academic_status === 'graduated';
+  const isDismissed = currentUser.academic_status === 'dismissed';
 
   // Fetch danh mục thủ tục từ Backend API
   useEffect(() => {
@@ -67,19 +69,16 @@ function ProcedureCatalog() {
       setLoading(true);
       try {
         const res = await api.procedures.getAll();
-        if (isMounted && res && res.data) {
+        if (isMounted && res && Array.isArray(res.data)) {
           // Nếu backend trả về danh sách nhóm theo phòng ban
-          if (Array.isArray(res.data) && res.data.length > 0 && res.data[0].procedures) {
-            const mapped = mapBackendToProcedures(res.data);
-            if (mapped.length > 0) {
-              setProcedureList(mapped);
-            }
-          } else if (Array.isArray(res.data)) {
+          if (res.data.length > 0 && res.data[0].procedures) {
+            setProcedureList(mapBackendToProcedures(res.data));
+          } else {
             setProcedureList(res.data);
           }
         }
       } catch (err) {
-        console.warn('Lỗi khi tải thủ tục từ Backend, dùng dữ liệu dự phòng:', err.message);
+        console.warn('Lỗi khi tải thủ tục từ Backend:', err.message);
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -111,6 +110,41 @@ function ProcedureCatalog() {
 
   return (
     <div className="catalog-container">
+      {isAlumni && (
+        <div
+          style={{
+            background: '#EEF2FF',
+            border: '1px solid #C7D2FE',
+            color: '#3730A3',
+            borderRadius: 10,
+            padding: '12px 16px',
+            marginBottom: 16,
+            fontSize: 13.5,
+            lineHeight: 1.5,
+          }}
+        >
+          <strong>Chế độ Cựu sinh viên (Đã tốt nghiệp):</strong> Danh mục hiện chỉ hiển thị các thủ tục sau tốt nghiệp được phép nộp (Cấp giấy chứng nhận tốt nghiệp, Cấp lại bảng điểm, Cấp bản sao văn bằng và các thủ tục sau tốt nghiệp khác).
+        </div>
+      )}
+
+      {isDismissed && (
+        <div
+          role="alert"
+          style={{
+            background: '#FEF2F2',
+            border: '1px solid #FCA5A5',
+            color: '#991B1B',
+            borderRadius: 10,
+            padding: '12px 16px',
+            marginBottom: 16,
+            fontSize: 13.5,
+            lineHeight: 1.5,
+          }}
+        >
+          <strong>Tài khoản sinh viên đã bị đình chỉ/buộc thôi học:</strong> Quyền tạo và nộp yêu cầu mới đã bị khóa. Vui lòng liên hệ Phòng Đào tạo.
+        </div>
+      )}
+
       {/* Top Toolbar */}
       <div className="catalog-toolbar">
         {/* Category Pills */}
@@ -180,7 +214,10 @@ function ProcedureCatalog() {
                       <div
                         key={proc.id}
                         className="procedure-card"
-                        onClick={() => navigate(`/student/procedure/${proc.id}`)}
+                        style={isDismissed ? { cursor: 'not-allowed', opacity: 0.72 } : undefined}
+                        onClick={() => {
+                          if (!isDismissed) navigate(`/student/procedure/${proc.id}`);
+                        }}
                       >
                         <div className="procedure-card-title">{proc.name}</div>
                         <div className="procedure-card-time">
@@ -193,12 +230,15 @@ function ProcedureCatalog() {
                           <button
                             type="button"
                             className="procedure-card-btn"
+                            disabled={isDismissed}
+                            title={isDismissed ? 'Tài khoản bị buộc thôi học không được phép nộp đơn mới' : undefined}
+                            style={isDismissed ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate(`/student/procedure/${proc.id}`);
+                              if (!isDismissed) navigate(`/student/procedure/${proc.id}`);
                             }}
                           >
-                            Nộp ngay
+                            {isDismissed ? 'Đã khóa nộp' : 'Nộp ngay'}
                           </button>
                         </div>
                       </div>

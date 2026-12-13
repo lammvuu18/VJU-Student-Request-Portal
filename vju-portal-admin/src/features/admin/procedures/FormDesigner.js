@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import './FormDesigner.css';
 
 export const initialFormFields = [
@@ -70,6 +70,7 @@ export const initialFormFields = [
 const typeOptions = [
   { value: 'Dropdown', label: 'Danh sách chọn (Dropdown)' },
   { value: 'Text', label: 'Nhập văn bản (Text)' },
+  { value: 'Date', label: 'Ngày tháng (Date)' },
   { value: 'Number', label: 'Số (Number)' },
   { value: 'Radio', label: 'Chọn một (Radio)' },
   { value: 'Textarea', label: 'Văn bản dài (Textarea)' },
@@ -77,17 +78,32 @@ const typeOptions = [
 ];
 
 function FormDesigner({ fields, setFields }) {
-  const [selectedId, setSelectedId] = useState(3); // Field "Mục đích sử dụng" selected by default
+  const [selectedId, setSelectedId] = useState(fields[0]?.id || 1);
   const selectedField = fields.find((f) => f.id === selectedId) || fields[0];
 
   // Config state for the selected field
-  const [editName, setEditName] = useState(selectedField?.name || 'Mục đích sử dụng');
-  const [editKey, setEditKey] = useState(selectedField?.key || 'muc_dich');
-  const [editType, setEditType] = useState(selectedField?.type || 'Dropdown');
+  const [editName, setEditName] = useState(selectedField?.name || '');
+  const [editKey, setEditKey] = useState(selectedField?.key || '');
+  const [editType, setEditType] = useState(selectedField?.type || 'Text');
   const [editRequired, setEditRequired] = useState(selectedField?.required ?? true);
-  const [editValues, setEditValues] = useState(selectedField?.values || ['Xin việc', 'Du học', 'Lưu trữ cá nhân']);
-  const [editPlaceholder, setEditPlaceholder] = useState(selectedField?.placeholder || 'Nhập mục đích xin cấp bảng điểm...');
+  const [editValues, setEditValues] = useState(selectedField?.values || []);
+  const [editPlaceholder, setEditPlaceholder] = useState(selectedField?.placeholder || '');
   const [toastMessage, setToastMessage] = useState('');
+
+  useEffect(() => {
+    if (!fields.length) return;
+    const found = fields.find((f) => f.id === selectedId);
+    if (!found) {
+      const first = fields[0];
+      setSelectedId(first.id);
+      setEditName(first.name || '');
+      setEditKey(first.key || '');
+      setEditType(first.type || 'Text');
+      setEditRequired(Boolean(first.required));
+      setEditValues(first.values && first.values.length > 0 ? [...first.values] : ['Lựa chọn 1', 'Lựa chọn 2']);
+      setEditPlaceholder(first.placeholder || '');
+    }
+  }, [fields, selectedId]);
 
   // Drag-and-drop ordering state
   const [draggedIndex, setDraggedIndex] = useState(null);
@@ -165,18 +181,43 @@ function FormDesigner({ fields, setFields }) {
     }
   };
 
+  const syncFieldPatch = (patch) => {
+    setFields((prev) =>
+      prev.map((f) => (f.id === selectedId ? { ...f, ...patch } : f))
+    );
+  };
+
+  const toSlugKey = (txt) =>
+    String(txt || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+
   const handleRemoveValue = (index) => {
-    setEditValues((prev) => prev.filter((_, i) => i !== index));
+    setEditValues((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      syncFieldPatch({ values: next });
+      return next;
+    });
   };
 
   const handleAddValue = () => {
-    setEditValues((prev) => [...prev, `Lựa chọn ${prev.length + 1}`]);
+    setEditValues((prev) => {
+      const next = [...prev, `Lựa chọn ${prev.length + 1}`];
+      syncFieldPatch({ values: next });
+      return next;
+    });
   };
 
   const handleValueChange = (index, value) => {
     setEditValues((prev) => {
       const next = [...prev];
       next[index] = value;
+      syncFieldPatch({ values: next });
       return next;
     });
   };
@@ -296,8 +337,11 @@ function FormDesigner({ fields, setFields }) {
                     className="fd-input-text"
                     value={editName}
                     onChange={(e) => {
-                      setEditName(e.target.value);
-                      setEditKey(e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '_'));
+                      const nextName = e.target.value;
+                      const nextKey = toSlugKey(nextName);
+                      setEditName(nextName);
+                      setEditKey(nextKey);
+                      syncFieldPatch({ name: nextName, key: nextKey });
                     }}
                     placeholder="Nhập tên trường..."
                   />
@@ -312,7 +356,10 @@ function FormDesigner({ fields, setFields }) {
                     type="text"
                     className="fd-input-text"
                     value={editKey}
-                    onChange={(e) => setEditKey(e.target.value)}
+                    onChange={(e) => {
+                      setEditKey(e.target.value);
+                      syncFieldPatch({ key: e.target.value });
+                    }}
                     placeholder="field_key"
                   />
                 </div>
@@ -325,7 +372,18 @@ function FormDesigner({ fields, setFields }) {
                   <select
                     className="fd-select"
                     value={editType}
-                    onChange={(e) => setEditType(e.target.value)}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      setEditType(nextType);
+                      const nextValues =
+                        nextType === 'Dropdown' || nextType === 'Radio'
+                          ? (editValues.length > 0 ? editValues : ['Lựa chọn 1', 'Lựa chọn 2'])
+                          : [];
+                      if (nextType === 'Dropdown' || nextType === 'Radio') {
+                        setEditValues(nextValues);
+                      }
+                      syncFieldPatch({ type: nextType, values: nextValues });
+                    }}
                   >
                     {typeOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -377,7 +435,11 @@ function FormDesigner({ fields, setFields }) {
                 <span className="fd-input-label">Bắt buộc</span>
                 <div
                   className={`fd-switch-pill ${editRequired ? 'switch-on' : 'switch-off'}`}
-                  onClick={() => setEditRequired(!editRequired)}
+                  onClick={() => {
+                    const nextReq = !editRequired;
+                    setEditRequired(nextReq);
+                    syncFieldPatch({ required: nextReq });
+                  }}
                   role="button"
                   tabIndex={0}
                   aria-label="Chuyển trạng thái bắt buộc"

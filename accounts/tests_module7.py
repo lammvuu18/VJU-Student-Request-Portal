@@ -483,3 +483,213 @@ class Module7TestCase(TestCase):
         )
         self.assertEqual(del_r.status_code, 200)
         self.assertFalse(RejectionReason.objects.get(reason_id=rid).is_active)
+
+    def test_7_6_upload_docx_template_persists_and_renders_pdf(self):
+        """TC_M7_003: Admin upload .docx có biến {{ho_ten}}, {{mssv}}, {{lop}}, {{muc_dich}}, {{ngay_ky}} -> lưu DB & sinh PDF kèm QR."""
+        import tempfile
+        from django.core.files.storage import default_storage
+        from accounts.services import (
+            _extract_template_lines,
+            _render_template_placeholders,
+            build_qr_code_data,
+            generate_result_pdf,
+        )
+
+        # Tạo file .docx hợp lệ với các biến bị tách qua nhiều thẻ <w:t> giống Word thật
+        doc_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body>"
+            "<w:p><w:r><w:t>GIẤY XÁC NHẬN THEO MẪU</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Họ và tên: {{</w:t></w:r><w:r><w:t>ho_ten</w:t></w:r><w:r><w:t>}}</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>MSSV: {{mssv}} - Lớp: {{lop}}</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Mục đích: {{muc_dich}}</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Ngày ký: {{ngay_ky}}</w:t></w:r></w:p>"
+            "</w:body></w:document>"
+        )
+        docx_buf = BytesIO()
+        with zipfile.ZipFile(docx_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("word/document.xml", doc_xml)
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                # 1. File sai định dạng bị chặn
+                bad_file = SimpleUploadedFile("virus.exe", b"MZ", content_type="application/octet-stream")
+                bad_res = self.client.post(
+                    "/api/admin/procedures/1/template",
+                    data={"file": bad_file},
+                    **self.auth(self.admin),
+                )
+                self.assertEqual(bad_res.status_code, 400)
+                self.assertEqual(bad_res.json()["error"]["code"], "INVALID_FILE_FORMAT")
+
+                # 2. Upload bang_diem.docx thành công và tự cập nhật ProcedureType.template_file_path
+                upload = SimpleUploadedFile(
+                    "bang_diem.docx",
+                    docx_buf.getvalue(),
+                    content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+                up_res = self.client.post(
+                    "/api/admin/procedures/1/template",
+                    data={"file": upload},
+                    **self.auth(self.admin),
+                )
+                self.assertEqual(up_res.status_code, 200)
+                saved_path = up_res.json()["data"]["template_file_path"]
+                self.assertTrue(saved_path.endswith("bang_diem.docx"))
+
+                # 3. Reload lại chi tiết thủ tục -> vẫn thấy template mới đã lưu
+                detail_res = self.client.get("/api/admin/procedures/1", **self.auth(self.admin))
+                self.assertEqual(detail_res.status_code, 200)
+                self.assertEqual(detail_res.json()["data"]["template_file_path"], saved_path)
+
+                # 4. Trích xuất & trộn biến từ file .docx vừa upload
+                extracted = _extract_template_lines(saved_path)
+                self.assertIsNotNone(extracted)
+                self.assertIn("Họ và tên: {{ho_ten}}", extracted)
+
+                proc = ProcedureType.objects.get(type_id=1)
+                req = Request.objects.create(
+                    request_code="REQ-TPL-001",
+                    user=self.sv_a,
+                    procedure_type=proc,
+                    purpose="Xin học bổng du học Nhật Bản",
+                    status="Đang xử lý",
+                    internal_status="CV đang thẩm định",
+                    is_draft=False,
+                )
+                issued_at = local_dt(2026, 11, 20, 9, 30)
+                rendered = _render_template_placeholders(
+                    extracted,
+                    {
+                        "ho_ten": self.sv_a.student_registry.full_name,
+                        "mssv": self.sv_a.student_registry.mssv,
+                        "lop": self.sv_a.student_registry.class_name,
+                        "muc_dich": req.purpose,
+                        "ngay_ky": "20/11/2026",
+                    },
+                )
+                self.assertIn(f"Họ và tên: {self.sv_a.student_registry.full_name}", rendered)
+                self.assertIn(
+                    f"MSSV: {self.sv_a.student_registry.mssv} - Lớp: {self.sv_a.student_registry.class_name}",
+                    rendered,
+                )
+                self.assertIn("Mục đích: Xin học bổng du học Nhật Bản", rendered)
+                self.assertIn("Ngày ký: 20/11/2026", rendered)
+
+                # 5. Sinh file PDF kết quả kèm mã xác minh và QR code
+                ver_code = "VJU-XN-2026-999"
+                pdf_path = generate_result_pdf(
+                    req,
+                    verification_code=ver_code,
+                    qr_code_data=build_qr_code_data(ver_code),
+                    issued_at=issued_at,
+                )
+                self.assertTrue(default_storage.exists(pdf_path))
+                with default_storage.open(pdf_path, "rb") as f:
+                    pdf_bytes = f.read()
+                self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+                self.assertGreater(len(pdf_bytes), 1000)
+
+    def test_7_7_configure_two_level_sub_sla_and_track_per_stage(self):
+        """TC_M7_004: Cấu hình luồng 2 cấp + Sub-SLA (Total=3, L1=2, L2=1) -> lưu DB, reload đúng, theo dõi độc lập L1/L2."""
+        from accounts.models import StateAuditLog
+        from accounts.services import compute_sub_sla_metrics
+
+        # 1. Tổng Sub-SLA vượt quá Tổng SLA bị chặn
+        bad = self.client.put(
+            "/api/admin/procedures/3",
+            data=json.dumps({
+                "approval_levels": 2,
+                "sla_total_days": 3,
+                "sub_sla_l1_days": 3,
+                "sub_sla_l2_days": 2,
+            }),
+            content_type="application/json",
+            **self.auth(self.admin),
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()["error"]["code"], "INVALID_FORM_DATA")
+
+        # 2. Cấu hình hợp lệ: 2 cấp, Total=3, L1=2, L2=1
+        ok = self.client.put(
+            "/api/admin/procedures/3",
+            data=json.dumps({
+                "approval_levels": 2,
+                "sla_total_days": 3,
+                "sub_sla_l1_days": 2,
+                "sub_sla_l2_days": 1,
+                "sub_sla_l3_days": 1,  # 2 cấp -> tự xóa L3 về None
+            }),
+            content_type="application/json",
+            **self.auth(self.admin),
+        )
+        self.assertEqual(ok.status_code, 200)
+        saved = ok.json()["data"]
+        self.assertEqual(saved["approval_levels"], 2)
+        self.assertEqual(saved["sla_total_days"], 3)
+        self.assertEqual(saved["sub_sla_l1_days"], 2)
+        self.assertEqual(saved["sub_sla_l2_days"], 1)
+        self.assertIsNone(saved["sub_sla_l3_days"])
+
+        # 3. Reload chi tiết & danh sách -> dữ liệu đã được cập nhật bền vững
+        detail = self.client.get("/api/admin/procedures/3", **self.auth(self.admin)).json()["data"]
+        self.assertEqual(detail["approval_levels"], 2)
+        self.assertEqual(detail["sla_total_days"], 3)
+        self.assertEqual(detail["sub_sla_l1_days"], 2)
+        self.assertEqual(detail["sub_sla_l2_days"], 1)
+
+        # 4. Kiểm tra tính hạn Sub-SLA độc lập cho L1 và L2
+        proc = ProcedureType.objects.get(type_id=3)
+        # Thứ Hai 12/10/2026 09:00
+        t_assign = local_dt(2026, 10, 12, 9, 0)
+        req = Request.objects.create(
+            request_code="REQ-SUBSLA-01",
+            user=self.sv_a,
+            procedure_type=proc,
+            status="Đang xử lý",
+            internal_status="CV đang thẩm định",
+            sla_deadline=calculate_sla_deadline(t_assign, 3),
+            is_draft=False,
+        )
+        log_assign = StateAuditLog.objects.create(
+            request=req,
+            action="assign",
+            status_before="Chờ phân công",
+            status_after="CV đang thẩm định",
+            performed_by=self.admin,
+        )
+        StateAuditLog.objects.filter(pk=log_assign.pk).update(created_at=t_assign)
+
+        # Ở cấp L1 (2 ngày làm việc): hạn là Thứ Tư 14/10/2026 09:00
+        l1_metrics = compute_sub_sla_metrics(req, now=local_dt(2026, 10, 13, 9, 0))
+        self.assertEqual(l1_metrics["level"], "L1")
+        self.assertEqual(l1_metrics["days"], 2)
+        self.assertEqual(timezone.localtime(l1_metrics["deadline"]).date(), date(2026, 10, 14))
+        self.assertFalse(l1_metrics["is_overdue"])
+
+        # Quá hạn L1 vào 14/10/2026 10:00 (dù tổng SLA 3 ngày đến 15/10 vẫn chưa quá hạn)
+        l1_overdue = compute_sub_sla_metrics(req, now=local_dt(2026, 10, 14, 10, 0))
+        self.assertTrue(l1_overdue["is_overdue"])
+
+        # Chuyển sang cấp L2 (Chờ TP phê duyệt) lúc Thứ Tư 14/10/2026 10:00 -> hạn L2 (1 ngày) là Thứ Năm 15/10/2026 10:00
+        t_l2 = local_dt(2026, 10, 14, 10, 0)
+        req.internal_status = "Chờ TP phê duyệt"
+        req.save(update_fields=["internal_status"])
+        log_l2 = StateAuditLog.objects.create(
+            request=req,
+            action="appeal_assessed",
+            status_before="CV đang thẩm định",
+            status_after="Chờ TP phê duyệt",
+            performed_by=self.admin,
+        )
+        StateAuditLog.objects.filter(pk=log_l2.pk).update(created_at=t_l2)
+
+        l2_metrics = compute_sub_sla_metrics(req, now=local_dt(2026, 10, 15, 8, 0))
+        self.assertEqual(l2_metrics["level"], "L2")
+        self.assertEqual(l2_metrics["days"], 1)
+        self.assertEqual(timezone.localtime(l2_metrics["deadline"]).date(), date(2026, 10, 15))
+        self.assertFalse(l2_metrics["is_overdue"])
+
+        l2_overdue = compute_sub_sla_metrics(req, now=local_dt(2026, 10, 15, 11, 0))
+        self.assertTrue(l2_overdue["is_overdue"])
