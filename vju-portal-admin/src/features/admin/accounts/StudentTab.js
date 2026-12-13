@@ -252,65 +252,67 @@ function StudentTab() {
 
         {/* Table Container */}
         <div className="student-table-container">
-          {/* Table Header Row */}
-          <div className="student-th-row">
-            <div className="student-th-col">Họ tên</div>
-            <div className="student-th-col">MSSV</div>
-            <div className="student-th-col">Email</div>
-            <div className="student-th-col">Lớp/Khóa</div>
-            <div className="student-th-col">Trạng thái</div>
-            <div className="student-th-col">Thao tác</div>
-          </div>
-          <div className="student-divider" />
-
-          {/* Data Rows */}
-          {paginatedStudents.length === 0 ? (
-            <div className="student-empty-state">
-              Không tìm thấy sinh viên nào phù hợp.
+          <div className="student-table-inner">
+            {/* Table Header Row */}
+            <div className="student-th-row">
+              <div className="student-th-col">Họ tên</div>
+              <div className="student-th-col">MSSV</div>
+              <div className="student-th-col">Email</div>
+              <div className="student-th-col">Lớp/Khóa</div>
+              <div className="student-th-col">Trạng thái</div>
+              <div className="student-th-col">Thao tác</div>
             </div>
-          ) : (
-            paginatedStudents.map((s) => {
-              const statusCfg = studentStatusMap[s.status] || {
-                label: 'Đang học',
-                color: '#168039',
-                bg: '#DCFCE7',
-              };
+            <div className="student-divider" />
 
-              return (
-                <React.Fragment key={s.id}>
-                  <div className="student-tr-row">
-                    <div className="student-td-col" style={{ fontWeight: 500 }}>
-                      {s.name}
+            {/* Data Rows */}
+            {paginatedStudents.length === 0 ? (
+              <div className="student-empty-state">
+                Không tìm thấy sinh viên nào phù hợp.
+              </div>
+            ) : (
+              paginatedStudents.map((s) => {
+                const statusCfg = studentStatusMap[s.status] || {
+                  label: 'Đang học',
+                  color: '#168039',
+                  bg: '#DCFCE7',
+                };
+
+                return (
+                  <React.Fragment key={s.id}>
+                    <div className="student-tr-row">
+                      <div className="student-td-col" style={{ fontWeight: 500 }} title={s.name}>
+                        {s.name}
+                      </div>
+                      <div className="student-td-col" title={s.mssv}>{s.mssv}</div>
+                      <div className="student-td-col" title={s.email}>{s.email}</div>
+                      <div className="student-td-col" title={s.classGroup}>{s.classGroup}</div>
+                      <div className="student-td-col">
+                        <span
+                          className="student-badge-pill"
+                          style={{
+                            backgroundColor: statusCfg.bg,
+                            color: statusCfg.color,
+                          }}
+                        >
+                          {statusCfg.label}
+                        </span>
+                      </div>
+                      <div className="student-td-col student-td-action">
+                        <button
+                          type="button"
+                          className="student-edit-btn"
+                          onClick={() => handleEdit(s)}
+                        >
+                          Sửa
+                        </button>
+                      </div>
                     </div>
-                    <div className="student-td-col">{s.mssv}</div>
-                    <div className="student-td-col">{s.email}</div>
-                    <div className="student-td-col">{s.classGroup}</div>
-                    <div className="student-td-col">
-                      <span
-                        className="student-badge-pill"
-                        style={{
-                          backgroundColor: statusCfg.bg,
-                          color: statusCfg.color,
-                        }}
-                      >
-                        {statusCfg.label}
-                      </span>
-                    </div>
-                    <div className="student-td-col">
-                      <button
-                        type="button"
-                        className="student-edit-btn"
-                        onClick={() => handleEdit(s)}
-                      >
-                        Sửa
-                      </button>
-                    </div>
-                  </div>
-                  <div className="student-divider" />
-                </React.Fragment>
-              );
-            })
-          )}
+                    <div className="student-divider" />
+                  </React.Fragment>
+                );
+              })
+            )}
+          </div>
         </div>
 
         <div style={{ height: 12, width: '100%' }} />

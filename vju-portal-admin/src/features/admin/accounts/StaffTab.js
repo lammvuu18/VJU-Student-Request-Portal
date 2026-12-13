@@ -192,10 +192,10 @@ function StaffTab() {
       <div className="staff-card-container">
         {/* Filter and Action Row */}
         <div className="staff-filter-row">
-          <div className="staff-search-box">
+          <div className="admin-staff-search-box">
             <input
               type="text"
-              className="staff-search-input"
+              className="admin-staff-search-input"
               placeholder="⌕ Tìm theo tên, email..."
               value={search}
               onChange={(e) => {
@@ -240,77 +240,79 @@ function StaffTab() {
 
         {/* Table Container */}
         <div className="staff-table-container">
-          {/* Header Row */}
-          <div className="staff-th-row">
-            <div className="staff-th-col">Họ tên</div>
-            <div className="staff-th-col">Email</div>
-            <div className="staff-th-col">Phòng ban</div>
-            <div className="staff-th-col">Cấp</div>
-            <div className="staff-th-col">Trạng thái</div>
-            <div className="staff-th-col">Thao tác</div>
-          </div>
-          <div className="staff-divider" />
-
-          {/* Data Rows */}
-          {paginatedStaff.length === 0 ? (
-            <div className="staff-empty-state">
-              Không tìm thấy cán bộ nào phù hợp.
+          <div className="admin-staff-table-inner">
+            {/* Header Row */}
+            <div className="admin-staff-th-row">
+              <div className="staff-th-col">Họ tên</div>
+              <div className="staff-th-col">Email</div>
+              <div className="staff-th-col">Phòng ban</div>
+              <div className="staff-th-col">Cấp</div>
+              <div className="staff-th-col">Trạng thái</div>
+              <div className="staff-th-col">Thao tác</div>
             </div>
-          ) : (
-            paginatedStaff.map((s) => {
-              const statusCfg = staffStatusMap[s.status] || {
-                label: 'Hoạt động',
-                color: '#168039',
-                bg: '#DCFCE7',
-              };
+            <div className="staff-divider" />
 
-              const isManager = s.level === 'Trưởng phòng';
+            {/* Data Rows */}
+            {paginatedStaff.length === 0 ? (
+              <div className="staff-empty-state">
+                Không tìm thấy cán bộ nào phù hợp.
+              </div>
+            ) : (
+              paginatedStaff.map((s) => {
+                const statusCfg = staffStatusMap[s.status] || {
+                  label: 'Hoạt động',
+                  color: '#168039',
+                  bg: '#DCFCE7',
+                };
 
-              return (
-                <React.Fragment key={s.id}>
-                  <div className="staff-tr-row">
-                    <div className="staff-td-col" style={{ fontWeight: 400 }}>
-                      {s.name}
+                const isManager = s.level === 'Trưởng phòng';
+
+                return (
+                  <React.Fragment key={s.id}>
+                    <div className="admin-staff-tr-row">
+                      <div className="staff-td-col" style={{ fontWeight: 400 }} title={s.name}>
+                        {s.name}
+                      </div>
+                      <div className="staff-td-col" title={s.email}>{s.email}</div>
+                      <div className="staff-td-col">
+                        <span className="staff-badge-dept">{s.department}</span>
+                      </div>
+                      <div className="staff-td-col">
+                        <span
+                          className={`staff-badge-level ${
+                            isManager ? 'staff-badge-level--manager' : 'staff-badge-level--staff'
+                          }`}
+                        >
+                          {s.level}
+                        </span>
+                      </div>
+                      <div className="staff-td-col">
+                        <span
+                          className="admin-staff-badge-status"
+                          style={{
+                            backgroundColor: statusCfg.bg,
+                            color: statusCfg.color,
+                          }}
+                        >
+                          {statusCfg.label}
+                        </span>
+                      </div>
+                      <div className="staff-td-col staff-td-action">
+                        <button
+                          type="button"
+                          className="staff-edit-btn"
+                          onClick={() => handleEdit(s)}
+                        >
+                          Sửa
+                        </button>
+                      </div>
                     </div>
-                    <div className="staff-td-col">{s.email}</div>
-                    <div className="staff-td-col">
-                      <span className="staff-badge-dept">{s.department}</span>
-                    </div>
-                    <div className="staff-td-col">
-                      <span
-                        className={`staff-badge-level ${
-                          isManager ? 'staff-badge-level--manager' : 'staff-badge-level--staff'
-                        }`}
-                      >
-                        {s.level}
-                      </span>
-                    </div>
-                    <div className="staff-td-col">
-                      <span
-                        className="staff-badge-status"
-                        style={{
-                          backgroundColor: statusCfg.bg,
-                          color: statusCfg.color,
-                        }}
-                      >
-                        {statusCfg.label}
-                      </span>
-                    </div>
-                    <div className="staff-td-col">
-                      <button
-                        type="button"
-                        className="staff-edit-btn"
-                        onClick={() => handleEdit(s)}
-                      >
-                        Sửa
-                      </button>
-                    </div>
-                  </div>
-                  <div className="staff-divider" />
-                </React.Fragment>
-              );
-            })
-          )}
+                    <div className="staff-divider" />
+                  </React.Fragment>
+                );
+              })
+            )}
+          </div>
         </div>
 
         <div style={{ height: 12, width: '100%' }} />

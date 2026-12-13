@@ -26,6 +26,9 @@
 
 .principal-card {
   align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 20px 24px 16px 24px;
   position: relative;
   background: #FFFFFF;
@@ -51,16 +54,21 @@
 /* Filters row */
 .principal-filters-row {
   align-self: stretch;
+  width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
   align-items: center;
   gap: 12px;
   position: relative;
   z-index: 20;
+  box-sizing: border-box;
 }
 
 .principal-filter-item {
-  flex: 1 1 0;
+  flex: 1 1 140px;
+  min-width: 140px;
+  max-width: 100%;
   position: relative;
 }
 
@@ -149,7 +157,9 @@
 
 /* Search Box */
 .principal-search-box {
-  width: 220px;
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 100%;
   padding: 10px 12px;
   background: #FFFFFF;
   border-radius: 8px;
@@ -171,6 +181,8 @@
 
 .principal-search-input {
   flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
   border: none;
   outline: none;
   color: #1F2937;
@@ -191,17 +203,22 @@
 /* Table container & scrollbar mock */
 .principal-table-container {
   align-self: stretch;
+  width: 100%;
+  max-width: 100%;
   position: relative;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .principal-table-wrapper {
   align-self: stretch;
+  min-width: 660px;
+  width: 100%;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  align-items: flex-start;
-  overflow: hidden;
+  align-items: stretch;
+  box-sizing: border-box;
 }
 
 .principal-th-row {
@@ -279,10 +296,18 @@
 .principal-pagination-row {
   align-self: stretch;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 4px;
+  row-gap: 8px;
   box-sizing: border-box;
+}
+
+@media (max-width: 1100px) {
+  .principal-container {
+    padding: 20px 16px 32px;
+  }
 }
 
 .principal-page-btn {

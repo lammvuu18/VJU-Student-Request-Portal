@@ -243,7 +243,7 @@ function DeptHeadRequestList() {
         {/* Filter Controls Bar */}
         <div className="depthead-filters-row">
           {/* Dropdown 1: Trạng thái */}
-          <div style={{ position: 'relative', flex: '1 1 0' }}>
+          <div className="depthead-filter-item">
             <div
               className="depthead-filter-dropdown-btn"
               onClick={() => {
@@ -252,7 +252,7 @@ function DeptHeadRequestList() {
                 setOpenDateDropdown(false);
               }}
             >
-              <div>{filterStatus || 'Trạng thái'}</div>
+              <div className="depthead-filter-dropdown-label">{filterStatus || 'Trạng thái'}</div>
               <div>▾</div>
             </div>
             {openStatusDropdown && (
@@ -275,7 +275,7 @@ function DeptHeadRequestList() {
           </div>
 
           {/* Dropdown 2: Loại thủ tục */}
-          <div style={{ position: 'relative', flex: '1 1 0' }}>
+          <div className="depthead-filter-item">
             <div
               className="depthead-filter-dropdown-btn"
               onClick={() => {
@@ -284,7 +284,7 @@ function DeptHeadRequestList() {
                 setOpenDateDropdown(false);
               }}
             >
-              <div>{filterProcedure || 'Loại thủ tục'}</div>
+              <div className="depthead-filter-dropdown-label">{filterProcedure || 'Loại thủ tục'}</div>
               <div>▾</div>
             </div>
             {openProcedureDropdown && (
@@ -307,7 +307,7 @@ function DeptHeadRequestList() {
           </div>
 
           {/* Dropdown 3: Ngày tiếp nhận */}
-          <div style={{ position: 'relative', flex: '1 1 0' }}>
+          <div className="depthead-filter-item">
             <div
               className="depthead-filter-dropdown-btn"
               onClick={() => {
@@ -316,7 +316,7 @@ function DeptHeadRequestList() {
                 setOpenProcedureDropdown(false);
               }}
             >
-              <div>
+              <div className="depthead-filter-dropdown-label">
                 {sortDate === 'sla_asc'
                   ? 'Hạn SLA ít nhất'
                   : sortDate === 'oldest'

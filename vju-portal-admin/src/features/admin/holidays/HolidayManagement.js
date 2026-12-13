@@ -142,52 +142,54 @@ function HolidayManagement() {
         </button>
       </form>
 
-      <div style={cardStyle}>
+      <div style={{ ...cardStyle, overflowX: 'auto' }}>
         <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>Danh sách ngày nghỉ</h2>
         {loading ? (
           <div style={{ color: '#6B7280', fontSize: 13 }}>Đang tải...</div>
         ) : holidays.length === 0 ? (
           <div style={{ color: '#6B7280', fontSize: 13 }}>Chưa có ngày nghỉ nào được cấu hình.</div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid #E5E7EB', textAlign: 'left', color: '#6B7280' }}>
-                <th style={{ padding: '10px 8px' }}>Ngày</th>
-                <th style={{ padding: '10px 8px' }}>Mô tả</th>
-                <th style={{ padding: '10px 8px' }}>Loại</th>
-                <th style={{ padding: '10px 8px' }}>Năm</th>
-                <th style={{ padding: '10px 8px', textAlign: 'right' }}>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {holidays.map((h) => (
-                <tr key={h.holiday_id} style={{ borderBottom: '1px solid #F3F4F6' }}>
-                  <td style={{ padding: '10px 8px', fontWeight: 600 }}>{h.holiday_date}</td>
-                  <td style={{ padding: '10px 8px' }}>{h.description || '—'}</td>
-                  <td style={{ padding: '10px 8px' }}>{h.type}</td>
-                  <td style={{ padding: '10px 8px' }}>{h.year}</td>
-                  <td style={{ padding: '10px 8px', textAlign: 'right' }}>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(h.holiday_id)}
-                      style={{
-                        padding: '5px 10px',
-                        borderRadius: 6,
-                        border: '1px solid #FCA5A5',
-                        background: '#FEF2F2',
-                        color: '#B91C1C',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Xóa
-                    </button>
-                  </td>
+          <div style={{ width: '100%', overflowX: 'auto' }}>
+            <table style={{ width: '100%', minWidth: 520, borderCollapse: 'collapse', fontSize: 13.5 }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid #E5E7EB', textAlign: 'left', color: '#6B7280' }}>
+                  <th style={{ padding: '10px 8px' }}>Ngày</th>
+                  <th style={{ padding: '10px 8px' }}>Mô tả</th>
+                  <th style={{ padding: '10px 8px' }}>Loại</th>
+                  <th style={{ padding: '10px 8px' }}>Năm</th>
+                  <th style={{ padding: '10px 8px', textAlign: 'right' }}>Thao tác</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {holidays.map((h) => (
+                  <tr key={h.holiday_id} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                    <td style={{ padding: '10px 8px', fontWeight: 600 }}>{h.holiday_date}</td>
+                    <td style={{ padding: '10px 8px' }}>{h.description || '—'}</td>
+                    <td style={{ padding: '10px 8px' }}>{h.type}</td>
+                    <td style={{ padding: '10px 8px' }}>{h.year}</td>
+                    <td style={{ padding: '10px 8px', textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(h.holiday_id)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: 6,
+                          border: '1px solid #FCA5A5',
+                          background: '#FEF2F2',
+                          color: '#B91C1C',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Xóa
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

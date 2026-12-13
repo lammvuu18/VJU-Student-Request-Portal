@@ -27,6 +27,9 @@
 
 .admin-proc-card {
   align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 20px 24px 16px 24px;
   position: relative;
   background: #FFFFFF;
@@ -81,16 +84,21 @@
 /* Filters row */
 .admin-proc-filters-row {
   align-self: stretch;
+  width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
   align-items: center;
   gap: 12px;
   position: relative;
   z-index: 20;
+  box-sizing: border-box;
 }
 
 .admin-proc-filter-item {
-  flex: 1 1 0;
+  flex: 1 1 150px;
+  min-width: 140px;
+  max-width: 100%;
   position: relative;
 }
 
@@ -180,7 +188,9 @@
 
 /* Search Box */
 .admin-proc-search-box {
-  flex: 1 1 0;
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 100%;
   padding: 10px 12px;
   background: #FFFFFF;
   border-radius: 8px;
@@ -202,6 +212,8 @@
 
 .admin-proc-search-input {
   flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
   border: none;
   outline: none;
   color: #1F2937;
@@ -359,10 +371,18 @@
 .admin-proc-pagination-row {
   align-self: stretch;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 4px;
+  row-gap: 8px;
   box-sizing: border-box;
+}
+
+@media (max-width: 1024px) {
+  .admin-proc-container {
+    padding: 20px 16px 32px;
+  }
 }
 
 .admin-proc-page-btn {

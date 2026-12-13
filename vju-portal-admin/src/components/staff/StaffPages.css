@@ -152,6 +152,7 @@ textarea.form-input {
 .staff-stat-cards-row {
   align-self: stretch;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
   align-items: flex-start;
   gap: 16px;
@@ -160,7 +161,8 @@ textarea.form-input {
 }
 
 .staff-stat-card {
-  flex: 1 1 0;
+  flex: 1 1 150px;
+  min-width: 150px;
   padding: 16px 20px;
   background: #FFFFFF;
   border-radius: 10px;
@@ -230,6 +232,8 @@ textarea.form-input {
   align-items: flex-start;
   box-sizing: border-box;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .staff-card-header {
@@ -378,6 +382,7 @@ textarea.form-input {
 .staff-filters-bar {
   align-self: stretch;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
   align-items: center;
   gap: 12px;
@@ -386,12 +391,15 @@ textarea.form-input {
 }
 
 .staff-filter-dropdown-wrapper {
-  flex: 1 1 0;
+  flex: 1 1 150px;
+  min-width: 140px;
+  max-width: 100%;
   position: relative;
 }
 
 .staff-filter-dropdown-btn {
   width: 100%;
+  min-width: 0;
   padding: 10px 14px;
   background: #FFFFFF;
   border-radius: 8px;
@@ -409,6 +417,13 @@ textarea.form-input {
   cursor: pointer;
   transition: all 0.15s ease;
   box-sizing: border-box;
+}
+
+.staff-filter-dropdown-btn span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .staff-filter-dropdown-btn:hover,
@@ -463,7 +478,9 @@ textarea.form-input {
 }
 
 .staff-search-box {
-  width: 220px;
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 100%;
   padding: 10px 12px;
   background: #FFFFFF;
   border-radius: 8px;
@@ -487,6 +504,7 @@ textarea.form-input {
 
 .staff-search-input {
   flex: 1 1 0;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
@@ -564,6 +582,7 @@ textarea.form-input {
   height: 1px;
   background: #E2E5EA;
   width: 100%;
+  min-width: 820px;
 }
 
 /* ===== Staff Request Detail (Figma Spec) ===== */
@@ -799,11 +818,20 @@ textarea.form-input {
 .staff-overview-pagination-row {
   align-self: stretch;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 4px;
+  row-gap: 8px;
   box-sizing: border-box;
   width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .staff-overview-container,
+  .staff-detail-container {
+    padding: 20px 16px 32px;
+  }
 }
 
 .staff-overview-page-btn {

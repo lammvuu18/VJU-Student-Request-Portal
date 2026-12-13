@@ -27,9 +27,12 @@
   background: #E8EAEE;
   border-radius: 10px;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 4px;
   align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .account-tab-item {
@@ -60,4 +63,11 @@
 
 .account-tab-content {
   width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .account-page-container {
+    padding: 20px 16px 32px;
+  }
 }

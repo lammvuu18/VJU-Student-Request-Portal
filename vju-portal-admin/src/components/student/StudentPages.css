@@ -10,9 +10,10 @@
 
 .overview-header-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px 24px;
   width: 100%;
 }
 
@@ -51,12 +52,14 @@
 /* 5 Stat Cards Grid - Exact Figma */
 .overview-stat-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   width: 100%;
 }
 
 .overview-stat-card {
-  flex: 1 1 0;
+  flex: 1 1 140px;
+  min-width: 140px;
   background: #FFFFFF;
   border: 1px solid #E2E5EA;
   border-radius: 12px;
@@ -123,6 +126,8 @@
 /* Main Table Card - Exact Figma */
 .overview-main-card {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: #FFFFFF;
   border: 1px solid #E2E5EA;
   border-radius: 12px;
@@ -147,11 +152,14 @@
 /* Filter Bar - Exact Figma */
 .overview-filter-bar {
   align-self: stretch;
+  width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   position: relative;
   z-index: 10;
+  box-sizing: border-box;
 }
 
 .overview-select-wrapper {
@@ -188,7 +196,9 @@
 }
 
 .overview-search-box {
-  flex: 1 1 0;
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 100%;
   padding: 8px 12px;
   background: #FFFFFF;
   border: 1px solid #E2E5EA;
@@ -211,6 +221,7 @@
   border: none;
   outline: none;
   width: 100%;
+  min-width: 0;
   font-size: 13px;
   font-weight: 400;
   font-family: 'Inter', sans-serif;
@@ -226,15 +237,17 @@
 /* Table Container & Layout - Exact Figma */
 .overview-table-container {
   width: 100%;
+  max-width: 100%;
   background: #FFFFFF;
   border: 1px solid #E2E5EA;
   border-radius: 8px;
-  overflow: hidden;
+  overflow-x: auto;
   box-sizing: border-box;
 }
 
 .overview-table {
   width: 100%;
+  min-width: 640px;
   border-collapse: collapse;
 }
 
@@ -371,9 +384,11 @@
 .student-overview-pagination-row {
   align-self: stretch;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 4px;
+  row-gap: 8px;
   box-sizing: border-box;
   width: 100%;
   margin-top: 8px;
