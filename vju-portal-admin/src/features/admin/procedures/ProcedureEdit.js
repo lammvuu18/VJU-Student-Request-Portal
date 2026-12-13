@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ProcedureConfig from './ProcedureConfig';
-import FormDesigner, { initialFormFields } from './FormDesigner';
+import FormDesigner from './FormDesigner';
 import Modal from '../../../components/common/Modal';
 import Button from '../../../components/common/Button';
 import api from '../../../services/api';
@@ -51,7 +51,9 @@ const RESULT_TYPE_TO_UI = {
 
 const UI_TO_RESULT_TYPE = {
   'PDF ký số qua email/portal': 'PDF',
+  'PDF ký số': 'PDF',
   'Bản cứng tại trường': 'Hardcopy',
+  'Bản cứng': 'Hardcopy',
   'PDF ký số + Bản cứng': 'Both',
   PDF: 'PDF',
   Hardcopy: 'Hardcopy',
@@ -93,12 +95,12 @@ const DEFAULT_CONFIG = {
   department: 'Phòng Đào tạo',
   approvalLevel: '1 cấp (CV duyệt)',
   slaTotal: 3,
-  subSlaL1: 3,
+  subSlaL1: '',
   subSlaL2: '',
   subSlaL3: '',
-  subSla: 'CV: 3 ngày',
+  subSla: '',
   resultFormat: 'PDF ký số qua email/portal',
-  template: 'template_mac_dinh.docx',
+  template: '',
   hasFee: false,
   feeAmount: '0',
 };
@@ -110,7 +112,8 @@ function ProcedureEdit() {
 
   const [activeTab, setActiveTab] = useState('config');
   const [config, setConfig] = useState(DEFAULT_CONFIG);
-  const [fields, setFields] = useState(isNew ? initialFormFields.slice(0, 3) : initialFormFields);
+  const [savedConfig, setSavedConfig] = useState(DEFAULT_CONFIG);
+  const [fields, setFields] = useState([]);
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
@@ -124,7 +127,7 @@ function ProcedureEdit() {
     const l1 = p.sub_sla_l1_days ?? '';
     const l2 = levels >= 2 ? (p.sub_sla_l2_days ?? '') : '';
     const l3 = levels >= 3 ? (p.sub_sla_l3_days ?? '') : '';
-    setConfig({
+    const nextConfig = {
       name: p.name || '',
       isActive: p.is_active !== false,
       allowActive: p.allow_active !== false,
@@ -138,15 +141,18 @@ function ProcedureEdit() {
       subSlaL3: l3,
       subSla: formatSubSlaText(levels, l1, l2, l3),
       resultFormat: RESULT_TYPE_TO_UI[p.result_type] || p.result_type || 'PDF ký số qua email/portal',
-      template: p.template_file_path || 'template_mac_dinh.docx',
+      template: p.template_file_path || '',
       hasFee: Boolean(p.is_fee_required),
       feeAmount: p.fee_amount ? String(p.fee_amount) : '0',
-    });
+    };
+    setConfig(nextConfig);
+    setSavedConfig(nextConfig);
   };
 
   useEffect(() => {
     if (!id) {
       setConfig(DEFAULT_CONFIG);
+      setSavedConfig(DEFAULT_CONFIG);
       setFields([
         {
           id: 1,
@@ -175,6 +181,7 @@ function ProcedureEdit() {
 
     let mounted = true;
     setLoading(true);
+    setFields([]);
     api.admin
       .getProcedureDetail(id)
       .then((res) => {
@@ -203,10 +210,7 @@ function ProcedureEdit() {
           values: [],
         }));
 
-        const combined = [...mappedFields, ...mappedAttachments];
-        if (combined.length > 0) {
-          setFields(combined);
-        }
+        setFields([...mappedFields, ...mappedAttachments]);
       })
       .catch((err) => {
         if (mounted) {
@@ -436,6 +440,7 @@ function ProcedureEdit() {
             config={config}
             setConfig={setConfig}
             onSave={handleSaveAll}
+            onReset={() => setConfig({ ...savedConfig })}
             onUploadTemplate={handleUploadTemplate}
             saving={saving}
           />

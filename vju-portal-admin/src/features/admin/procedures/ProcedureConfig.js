@@ -1,53 +1,73 @@
 import React, { useState, useRef } from 'react';
-import {
-  procedureConfig,
-  departmentOptions,
-  approvalLevelOptions,
-  resultFormatOptions,
-} from '../../../data/mockData';
 import './ProcedureConfig.css';
+
+const CANONICAL_DEPARTMENTS = [
+  'Phòng Đào tạo',
+  'Phòng Công tác Sinh viên',
+  'Phòng Kế hoạch Tài chính',
+];
+
+const CANONICAL_APPROVAL_LEVELS = [
+  '1 cấp (CV duyệt)',
+  '2 cấp (CV → TP)',
+  '3 cấp (CV → TP → HT)',
+];
+
+const CANONICAL_RESULT_FORMATS = [
+  'PDF ký số qua email/portal',
+  'PDF ký số + Bản cứng',
+  'Bản cứng tại trường',
+];
+
+const EMPTY_CONFIG = {
+  name: '',
+  isActive: true,
+  allowActive: true,
+  allowGraduated: false,
+  description: '',
+  department: 'Phòng Đào tạo',
+  approvalLevel: '1 cấp (CV duyệt)',
+  slaTotal: 3,
+  subSlaL1: '',
+  subSlaL2: '',
+  subSlaL3: '',
+  subSla: '',
+  resultFormat: 'PDF ký số qua email/portal',
+  template: '',
+  hasFee: false,
+  feeAmount: '0',
+};
 
 function ProcedureConfig({
   config: externalConfig,
   setConfig: setExternalConfig,
   onSave,
+  onReset,
   onUploadTemplate,
   saving = false,
 }) {
-  const [internalConfig, setInternalConfig] = useState({
-    name: 'Cấp bảng điểm',
-    isActive: true,
-    allowActive: true,
-    allowGraduated: false,
-    description: 'Cấp bảng điểm chính quy cho sinh viên theo yêu cầu...',
-    department: 'Phòng Đào tạo',
-    approvalLevel: '1 cấp (CV duyệt)',
-    slaTotal: 3,
-    subSla: 'CV: 3 ngày',
-    resultFormat: 'PDF ký số qua email/portal',
-    template: 'bang_diem_v2.1.docx',
-    hasFee: false,
-    feeAmount: '0',
-  });
+  const [internalConfig, setInternalConfig] = useState(EMPTY_CONFIG);
 
   const config = externalConfig || internalConfig;
   const setConfig = setExternalConfig || setInternalConfig;
 
   const approvalLevelsNum = parseInt(String(config.approvalLevel || '1').replace(/\D/g, ''), 10) || 1;
+  const uniqueDepartmentOptions = Array.from(
+    new Set([
+      ...CANONICAL_DEPARTMENTS,
+      ...(config.department ? [config.department] : []),
+    ])
+  );
   const uniqueApprovalOptions = Array.from(
     new Set([
-      ...(approvalLevelOptions || []),
-      '1 cấp (CV duyệt)',
-      '2 cấp (CV → TP)',
-      '3 cấp (CV → TP → HT)',
+      ...CANONICAL_APPROVAL_LEVELS,
+      ...(config.approvalLevel ? [config.approvalLevel] : []),
     ])
   );
   const uniqueResultOptions = Array.from(
     new Set([
-      ...(resultFormatOptions || []),
-      'PDF ký số qua email/portal',
-      'PDF ký số + Bản cứng',
-      'Bản cứng tại trường',
+      ...CANONICAL_RESULT_FORMATS,
+      ...(config.resultFormat ? [config.resultFormat] : []),
     ])
   );
 
@@ -79,19 +99,12 @@ function ProcedureConfig({
   };
 
   const handleReset = () => {
-    setConfig({
-      name: procedureConfig.name || 'Cấp bảng điểm',
-      isActive: true,
-      description: 'Cấp bảng điểm chính quy cho sinh viên theo yêu cầu...',
-      department: 'Phòng Đào tạo',
-      approvalLevel: '3 cấp (CV → TP → HT)',
-      slaTotal: 5,
-      subSla: 'CV: 2 ngày → TP: 2 ngày → HT: 1 ngày',
-      resultFormat: 'PDF ký số + Bản cứng',
-      template: 'bang_diem_v2.1.docx',
-      hasFee: true,
-      feeAmount: '30.000',
-    });
+    if (onReset) {
+      onReset();
+      showToast('Đã khôi phục thông tin ban đầu của thủ tục');
+      return;
+    }
+    setConfig({ ...EMPTY_CONFIG });
     showToast('Đã khôi phục cài đặt mặc định');
   };
 
@@ -121,7 +134,7 @@ function ProcedureConfig({
       <div className="pc-card">
         {/* Header row: Procedure Name & Active Status Switch */}
         <div className="pc-header-row">
-          <div className="pc-title">{config.name}</div>
+          <div className="pc-title">{config.name || 'Thủ tục mới'}</div>
           <div className="pc-status-group">
             <span
               className="pc-status-label"
@@ -164,7 +177,7 @@ function ProcedureConfig({
               rows={3}
               value={config.description}
               onChange={(e) => handleChange('description', e.target.value)}
-              placeholder="Cấp bảng điểm chính quy cho sinh viên theo yêu cầu..."
+              placeholder="Nhập mô tả thủ tục..."
             />
           </div>
         </div>
@@ -179,7 +192,7 @@ function ProcedureConfig({
                 value={config.department}
                 onChange={(e) => handleChange('department', e.target.value)}
               >
-                {departmentOptions.map((dept) => (
+                {uniqueDepartmentOptions.map((dept) => (
                   <option key={dept} value={dept}>
                     {dept}
                   </option>

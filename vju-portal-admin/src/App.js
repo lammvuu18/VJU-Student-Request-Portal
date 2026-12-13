@@ -219,7 +219,7 @@ function App() {
           <Route index element={<Navigate to="procedures" replace />} />
           <Route path="procedures" element={<ProcedureList />} />
           <Route path="procedures/new" element={<ProcedureEdit />} />
-          <Route path="procedures/edit" element={<ProcedureEdit />} />
+          <Route path="procedures/edit" element={<Navigate to="/admin/procedures" replace />} />
           <Route path="procedures/edit/:id" element={<ProcedureEdit />} />
           <Route path="accounts" element={<AccountManagement />} />
           <Route path="dashboard" element={<AdminDashboard />} />
