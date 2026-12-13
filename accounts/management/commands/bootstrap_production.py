@@ -1,7 +1,8 @@
 import os
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.core.management.color import no_style
+from django.db import connection, transaction
 
 from accounts.management.commands.seed_module0 import (
     ATTACHMENT_CONFIGS, FORM_FIELDS, FORMATS, PROCEDURES,
@@ -37,13 +38,27 @@ REJECTION_REASONS = [
 class Command(BaseCommand):
     help = 'Chuan bi du lieu production: vo hieu mat khau mau, tao admin, nap danh muc thu tuc'
 
+    def _reset_pg_sequences(self):
+        """Đồng bộ PostgreSQL AutoField sequences với MAX(pk) để tránh lỗi duplicate key khi seed sau khi có bản ghi chèn ID tường minh."""
+        if connection.vendor != 'postgresql':
+            return
+        models = [User, ProcedureType, FormField, AttachmentConfig, RejectionReason]
+        sql_list = connection.ops.sequence_reset_sql(no_style(), models)
+        if not sql_list:
+            return
+        with connection.cursor() as cursor:
+            for sql in sql_list:
+                cursor.execute(sql)
+
     def handle(self, *args, **options):
         with transaction.atomic():
+            self._reset_pg_sequences()
             disabled = self._disable_sample_passwords()
             admin_created = self._ensure_admin()
             created = self._seed_catalog()
             for reason_text in REJECTION_REASONS:
-                RejectionReason.objects.get_or_create(reason_text=reason_text)
+                if not RejectionReason.objects.filter(reason_text=reason_text).exists():
+                    RejectionReason.objects.create(reason_text=reason_text)
         self.stdout.write(self.style.SUCCESS(
             f'Da vo hieu {disabled} mat khau mau, '
             f'{"tao" if admin_created else "giu nguyen"} tai khoan admin, '
@@ -234,22 +249,24 @@ class Command(BaseCommand):
 
         created_count = 0
         for name, desc, sla, fields, attachments in alumni_specs:
-            procedure, created = ProcedureType.objects.get_or_create(
-                name=name,
-                defaults={
-                    'description': desc,
-                    'department': pdt,
-                    'sla_total_days': sla,
-                    'approval_levels': 1,
-                    'result_type': 'PDF',
-                    'is_fee_required': False,
-                    'fee_amount': 0,
-                    'allow_active': False,
-                    'allow_graduated': True,
-                    'is_active': True,
-                },
-            )
-            if not created:
+            procedure = ProcedureType.objects.filter(name=name).order_by('type_id').first()
+            created = procedure is None
+            if created:
+                procedure = ProcedureType.objects.create(
+                    name=name,
+                    description=desc,
+                    department=pdt,
+                    sla_total_days=sla,
+                    approval_levels=1,
+                    result_type='PDF',
+                    is_fee_required=False,
+                    fee_amount=0,
+                    allow_active=False,
+                    allow_graduated=True,
+                    is_active=True,
+                )
+                created_count += 1
+            else:
                 updated_fields = []
                 if not procedure.allow_graduated:
                     procedure.allow_graduated = True
@@ -259,34 +276,30 @@ class Command(BaseCommand):
                     updated_fields.append('allow_active')
                 if updated_fields:
                     procedure.save(update_fields=updated_fields)
-            else:
-                created_count += 1
 
             for field_name, key, data_type, required, placeholder, auto_fill, opts, order in fields:
-                FormField.objects.get_or_create(
-                    procedure_type=procedure,
-                    field_key=key,
-                    defaults={
-                        'field_name': field_name,
-                        'data_type': data_type,
-                        'is_required': required,
-                        'placeholder': placeholder,
-                        'auto_fill_field': auto_fill,
-                        'dropdown_options': opts,
-                        'display_order': order,
-                    },
-                )
+                if not FormField.objects.filter(procedure_type=procedure, field_key=key).exists():
+                    FormField.objects.create(
+                        procedure_type=procedure,
+                        field_key=key,
+                        field_name=field_name,
+                        data_type=data_type,
+                        is_required=required,
+                        placeholder=placeholder,
+                        auto_fill_field=auto_fill,
+                        dropdown_options=opts,
+                        display_order=order,
+                    )
             for item_name, required, order in attachments:
-                AttachmentConfig.objects.get_or_create(
-                    procedure_type=procedure,
-                    item_name=item_name,
-                    defaults={
-                        'is_required': required,
-                        'allowed_formats': FORMATS,
-                        'max_size_mb': 5,
-                        'display_order': order,
-                    },
-                )
+                if not AttachmentConfig.objects.filter(procedure_type=procedure, item_name=item_name).exists():
+                    AttachmentConfig.objects.create(
+                        procedure_type=procedure,
+                        item_name=item_name,
+                        is_required=required,
+                        allowed_formats=FORMATS,
+                        max_size_mb=5,
+                        display_order=order,
+                    )
         return created_count
 
     def _sync_tuition_procedure(self, procedure, type_id, dept_code, levels):

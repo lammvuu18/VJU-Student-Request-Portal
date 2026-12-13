@@ -2,7 +2,8 @@ import os
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.core.management.color import no_style
+from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import (
@@ -72,6 +73,12 @@ class Command(BaseCommand):
         }
 
         with transaction.atomic():
+            if connection.vendor == 'postgresql':
+                seq_models = [User, StudentRegistry, ProcedureType, Request, Payment, Notification, StateAuditLog]
+                sql_list = connection.ops.sequence_reset_sql(no_style(), seq_models)
+                with connection.cursor() as cursor:
+                    for sql in sql_list:
+                        cursor.execute(sql)
             staff = self._seed_staff(password)
             students = self._seed_students(student_emails)
             students_with_samples = [s for s in students if s.email.lower() not in skip_sample_emails]
