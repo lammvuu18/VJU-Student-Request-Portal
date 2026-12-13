@@ -456,8 +456,11 @@ function FormDesigner({ fields, setFields }) {
                     type="text"
                     className="fd-input-text fd-input-placeholder"
                     value={editPlaceholder}
-                    onChange={(e) => setEditPlaceholder(e.target.value)}
-                    placeholder="Nhập mục đích xin cấp bảng điểm..."
+                    onChange={(e) => {
+                      setEditPlaceholder(e.target.value);
+                      syncFieldPatch({ placeholder: e.target.value });
+                    }}
+                    placeholder="Nhập gợi ý hiển thị trong ô..."
                   />
                 </div>
               </div>
