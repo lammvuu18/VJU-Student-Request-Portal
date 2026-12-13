@@ -158,6 +158,9 @@ export const getCurrentUser = () => {
       return JSON.parse(raw);
     } catch (e) {}
   }
+  if (!USE_MOCK) {
+    return null;
+  }
   const currentRole = getSavedRole();
   const acc = ROLE_ACCOUNTS[currentRole] || ROLE_ACCOUNTS.student;
   return acc.userObj;

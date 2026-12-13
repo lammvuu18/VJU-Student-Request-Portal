@@ -116,8 +116,8 @@ function Header({ userName = 'User' }) {
 
   // Determine active profile info
   const currentRole = normalizeRole(getSavedRole());
-  const activeUser = getCurrentUser() || users[currentRole] || users.admin;
-  const profileName = activeUser.full_name || activeUser.name || userName;
+  const activeUser = getCurrentUser() || (USE_MOCK ? (users[currentRole] || users.admin) : {});
+  const profileName = activeUser.full_name || activeUser.name || (USE_MOCK ? userName : 'Tài khoản');
 
   const handleLogout = () => {
     setShowUserMenu(false);

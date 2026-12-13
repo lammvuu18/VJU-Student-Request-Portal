@@ -4,6 +4,7 @@ import './StudentPages.css';
 
 function StudentProfile() {
   const [profile, setProfile] = useState(() => getCurrentUser() || {});
+  const [loading, setLoading] = useState(() => !getCurrentUser()?.email);
 
   useEffect(() => {
     let isMounted = true;
@@ -15,6 +16,8 @@ function StudentProfile() {
         }
       } catch (err) {
         console.warn('Could not fetch /auth/me:', err);
+      } finally {
+        if (isMounted) setLoading(false);
       }
     }
     fetchMe();
@@ -73,7 +76,13 @@ function StudentProfile() {
         <div style={{ alignSelf: 'stretch', height: 14 }} />
         <div className="req-detail-divider" />
 
-        {/* Row 1: Họ và tên */}
+        {loading && !profile.email ? (
+          <div style={{ padding: '20px 0', color: '#6B7280', fontSize: 14 }}>
+            Đang tải thông tin sinh viên...
+          </div>
+        ) : (
+          <>
+            {/* Row 1: Họ và tên */}
         <div className="student-profile-row">
           <div className="student-profile-label">Họ và tên</div>
           <div className="student-profile-value">{fullName}</div>
@@ -128,6 +137,8 @@ function StudentProfile() {
           </div>
         </div>
         <div className="req-detail-divider" />
+          </>
+        )}
       </div>
     </div>
   );

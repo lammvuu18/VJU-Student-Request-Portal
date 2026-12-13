@@ -146,7 +146,7 @@ def google_auth_view(request):
         return _json_error("INVALID_TOKEN", "Không tìm thấy thông tin email từ Google OAuth token.", status=400)
 
     # 1. Trường hợp 1: Tài khoản Sinh viên (@st.vju.ac.vn hoặc tồn tại trong StudentRegistry)
-    student_reg = StudentRegistry.objects.filter(email=email).first()
+    student_reg = StudentRegistry.objects.filter(email__iexact=email).first()
     if not student_reg and email.endswith('@st.vju.ac.vn'):
         return _json_error(
             "EMAIL_NOT_REGISTERED",
@@ -159,16 +159,16 @@ def google_auth_view(request):
         # Sinh viên bị buộc thôi học (dismissed) sẽ bị khóa quyền nộp đơn mới tại POST /api/requests (TC_AUTH_004).
 
         # Tìm hoặc tạo User cho sinh viên
-        user, _ = User.objects.get_or_create(
-            email=email,
-            defaults={
-                'full_name': student_reg.full_name,
-                'role': 'student',
-                'student_registry': student_reg,
-                'account_status': 'active',
-            }
-        )
-        if not user.student_registry:
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            user = User.objects.create(
+                email=email,
+                full_name=student_reg.full_name,
+                role='student',
+                student_registry=student_reg,
+                account_status='active',
+            )
+        if user.student_registry_id != student_reg.registry_id:
             user.student_registry = student_reg
             user.save(update_fields=['student_registry'])
 

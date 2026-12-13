@@ -154,8 +154,27 @@ class SeedDemoTests(TestCase):
         statuses = set(reqs.values_list('internal_status', flat=True))
         self.assertTrue({'Chờ thanh toán', 'Chờ phân công', 'CV đang thẩm định', 'Chờ TP phê duyệt'}.issubset(statuses))
 
+        # BUG_0002: Không có thủ tục nào có >1 đơn đang mở (Chờ thanh toán / Đã gửi / Đang xử lý / Cần bổ sung)
+        open_reqs = reqs.exclude(status__in=('Đã xử lý', 'Đã duyệt', 'Từ chối', 'Đã hủy'))
+        open_proc_ids = list(open_reqs.values_list('procedure_type_id', flat=True))
+        self.assertEqual(len(open_proc_ids), len(set(open_proc_ids)))
+
+        # Nếu có dữ liệu cũ bị trùng 2 đơn DEMO-* Đang xử lý cùng thủ tục -> seed_demo tự dọn còn đúng 1 đơn mở
+        proc1 = ProcedureType.objects.get(name='Phúc khảo điểm thi')
+        Request.objects.create(
+            request_code='DEMO-23110315-99',
+            user=student,
+            procedure_type=proc1,
+            status='Đang xử lý',
+            internal_status='CV đang thẩm định',
+            is_draft=False,
+        )
         self.seed(DEMO_STUDENT_EMAILS='23110315@st.vju.ac.vn')
-        self.assertEqual(Request.objects.filter(user=student).count(), 20)
+        open_after = Request.objects.filter(user=student).exclude(
+            status__in=('Đã xử lý', 'Đã duyệt', 'Từ chối', 'Đã hủy')
+        )
+        open_after_ids = list(open_after.values_list('procedure_type_id', flat=True))
+        self.assertEqual(len(open_after_ids), len(set(open_after_ids)))
 
     def test_seeds_alumni_and_dismissed_demo_accounts(self):
         self.seed()

@@ -37,6 +37,8 @@ DEMO_STATUS_STUDENTS = [
 # nen cac ho so mau cua 2 thu tuc nay luon o trang thai da ket thuc
 TUITION_PROCEDURE_NAMES = ('Miễn giảm học phí', 'Hoàn trả học phí')
 TUITION_SAMPLE_CANCEL_REASON = 'Hồ sơ mẫu demo đã đóng để thử quy trình học phí mới.'
+DUPLICATE_SAMPLE_CANCEL_REASON = 'Hồ sơ mẫu demo trùng loại thủ tục đã được tự động đóng để đảm bảo mỗi thủ tục chỉ có tối đa 1 đơn đang xử lý.'
+CLOSED_DEMO_STATUSES = ('Đã xử lý', 'Đã duyệt', 'Từ chối', 'Đã hủy')
 
 # tieu de, noi dung, da doc
 STUDENT_NOTIFICATIONS = [
@@ -138,10 +140,9 @@ class Command(BaseCommand):
             elif (
                 inferred_mssv
                 and registry.mssv != inferred_mssv
-                and registry.mssv.startswith('DEMO')
                 and not StudentRegistry.objects.filter(mssv=inferred_mssv).exclude(pk=registry.pk).exists()
             ):
-                # Cap nhat lai MSSV that cho cac tai khoan @st.vju.ac.vn da tung duoc seed bang ma DEMOxxx
+                # Cap nhat lai MSSV that cho cac tai khoan @st.vju.ac.vn co MSSV lech (VD: DEMOxxx hoac nhap sai)
                 old_mssv = registry.mssv
                 registry.mssv = inferred_mssv
                 update_fields = ['mssv']
@@ -249,61 +250,61 @@ class Command(BaseCommand):
         demo_team = self._demo_team_by_department(staff)
         now = timezone.now()
 
-        # 20 ho so mau cho moi sinh vien demo, trai deu cac thu tuc va trang thai
+        # 20 ho so mau cho moi sinh vien demo: moi thu tuc co toi da 1 don dang mo (BUG_0002),
+        # con lai la lich su da ket thuc (Da xu ly / Da duyet / Tu choi / Da huy)
         specs = [
-            # 1-2: Cho thanh toan (de test nut Gia lap thanh toan thanh cong)
+            # 1: Phuc khao diem thi — 1 don dang mo (Cho thanh toan)
             ('Phúc khảo điểm thi', 'Chờ thanh toán', 'Chờ thanh toán', False,
              {'subject': 'Giải tích 1', 'semester': 'HK1 2025-2026', 'current_grade': 5.5, 'reason': 'Đề nghị chấm lại câu 3 phần tự luận.'}),
-            ('Phúc khảo điểm thi', 'Chờ thanh toán', 'Chờ thanh toán', False,
-             {'subject': 'Tiếng Nhật cơ sở 2', 'semester': 'HK1 2025-2026', 'current_grade': 6.0, 'reason': 'Kiểm tra lại điểm phần nghe và viết.'}),
-            # 3-6: Cho phan cong (de Truong phong test phan cong)
-            ('Phúc khảo điểm thi', 'Đã gửi', 'Chờ phân công', False,
-             {'subject': 'Cấu trúc dữ liệu & Giải thuật', 'semester': 'HK1 2025-2026', 'current_grade': 6.5, 'reason': 'Xin phúc khảo bài thi cuối kỳ.'}),
-            ('Phúc khảo điểm thi', 'Đã gửi', 'Chờ phân công', False,
-             {'subject': 'Cơ sở dữ liệu', 'semester': 'HK1 2025-2026', 'current_grade': 5.0, 'reason': 'Điểm thực tế thấp hơn dự kiến.'}),
+            # 2: Giay xac nhan sinh vien — 1 don dang mo (Cho phan cong)
             ('Giấy xác nhận sinh viên', 'Đã gửi', 'Chờ phân công', False,
              {'purpose': 'Vay vốn', 'result_preference': 'Bản điện tử'}),
-            ('Bảo lưu kết quả học tập', 'Đã gửi', 'Chờ phân công', False,
-             {'semester': 'HK2 2025-2026', 'gpa': 2.85, 'reason': 'Bảo lưu vì lý do sức khỏe.'}),
-            # 7-11: CV dang tham dinh (de Chuyen vien test man D4 & xu ly)
-            ('Phúc khảo điểm thi', 'Đang xử lý', 'CV đang thẩm định', True,
-             {'subject': 'Lập trình hướng đối tượng', 'semester': 'HK1 2025-2026', 'current_grade': 6.0, 'reason': 'Chấm lại bài thi vấn đáp.'}),
-            ('Phúc khảo điểm thi', 'Đang xử lý', 'CV đang thẩm định', True,
-             {'subject': 'Mạng máy tính', 'semester': 'HK1 2025-2026', 'current_grade': 5.5, 'reason': 'Kiểm tra lại điểm tổng kết bài thi.'}),
-            ('Phúc khảo điểm thi', 'Đang xử lý', 'CV đang thẩm định', True,
-             {'subject': 'Xác suất thống kê', 'semester': 'HK1 2025-2026', 'current_grade': 4.5, 'reason': 'Xin rà soát lại phần bài tập lớn.'}),
+            # 3: Giay gioi thieu thuc tap — 1 don dang mo (CV dang tham dinh)
             ('Giấy giới thiệu thực tập', 'Đang xử lý', 'CV đang thẩm định', True,
              {'company_name': 'FPT Software', 'result_preference': 'Bản cứng', 'purpose': 'Xin việc'}),
-            ('Miễn giảm học phí', 'Đã hủy', 'Đã hủy', False,
-             {'beneficiary_type': 'Sinh viên thuộc hộ cận nghèo', 'exemption_semester': 'HK1 2025-2026',
-              'cancel_reason': TUITION_SAMPLE_CANCEL_REASON}),
-            # 12-15: Cho TP phe duyet (bao gom don phuc khao da nhap diem D4)
-            ('Phúc khảo điểm thi', 'Đang xử lý', 'Chờ TP phê duyệt', True,
-             {'subject': 'Hệ điều hành', 'semester': 'HK1 2025-2026', 'current_grade': 6.0,
-              'review_data': {'grade_reviewer_1': 7.5, 'grade_reviewer_2': 7.5, 'final_grade': 7.5, 'review_notes': 'Đã chấm lại, tăng 1.5 điểm.'}}),
-            ('Phúc khảo điểm thi', 'Đang xử lý', 'Chờ TP phê duyệt', True,
-             {'subject': 'Trí tuệ nhân tạo', 'semester': 'HK1 2025-2026', 'current_grade': 7.0,
-              'review_data': {'grade_reviewer_1': 7.0, 'grade_reviewer_2': 7.0, 'final_grade': 7.0, 'review_notes': 'Giữ nguyên điểm ban đầu.'}}),
-            ('Giấy xác nhận sinh viên', 'Đang xử lý', 'Chờ TP phê duyệt', True,
-             {'purpose': 'Visa', 'result_preference': 'Cả hai'}),
-            ('Hoàn trả học phí', 'Đã hủy', 'Đã hủy', False,
-             {'amount': 3500000, 'refund_reason': 'Đóng thừa học phí', 'refund_semester': 'HK1 2025-2026',
-              'cancel_reason': TUITION_SAMPLE_CANCEL_REASON}),
-            # 16: Cho HT ky so
-            ('Bảo lưu kết quả học tập', 'Đang xử lý', 'Chờ HT ký số', True,
+            # 4: Bao luu ket qua hoc tap — 1 don dang mo (Cho TP phe duyet)
+            ('Bảo lưu kết quả học tập', 'Đang xử lý', 'Chờ TP phê duyệt', True,
              {'semester': 'HK2 2025-2026', 'gpa': 3.1, 'reason': 'Tham gia chương trình trao đổi ngắn hạn.'}),
-            # 17: Can bo sung
-            ('Giấy giới thiệu thực tập', 'Cần bổ sung', 'Cần bổ sung', True,
-             {'company_name': 'Viettel Digital', 'result_preference': 'Bản cứng'}),
-            # 18-19: Da hoan tat
+            # 5-20: Lich su cac don da ket thuc (khong trung trang thai dang xu ly)
+            ('Phúc khảo điểm thi', 'Đã xử lý', 'Đã xử lý', True,
+             {'subject': 'Tiếng Nhật cơ sở 2', 'semester': 'HK1 2025-2026', 'current_grade': 6.0,
+              'review_data': {'grade_reviewer_1': 7.5, 'grade_reviewer_2': 7.5, 'final_grade': 7.5, 'review_notes': 'Đã chấm lại, tăng 1.5 điểm.'}}),
+            ('Phúc khảo điểm thi', 'Đã xử lý', 'Đã xử lý', True,
+             {'subject': 'Cấu trúc dữ liệu & Giải thuật', 'semester': 'HK1 2025-2026', 'current_grade': 6.5,
+              'review_data': {'grade_reviewer_1': 7.0, 'grade_reviewer_2': 7.0, 'final_grade': 7.0, 'review_notes': 'Cập nhật điểm mới: 7.0.'}}),
+            ('Phúc khảo điểm thi', 'Từ chối', 'Từ chối', True,
+             {'subject': 'Cơ sở dữ liệu', 'semester': 'HK1 2025-2026', 'current_grade': 5.0, 'reason': 'Điểm thực tế thấp hơn dự kiến.'}),
+            ('Phúc khảo điểm thi', 'Đã hủy', 'Đã hủy', False,
+             {'subject': 'Lập trình hướng đối tượng', 'semester': 'HK1 2025-2026', 'current_grade': 6.0, 'reason': 'Chấm lại bài thi vấn đáp.'}),
+            ('Phúc khảo điểm thi', 'Đã xử lý', 'Đã xử lý', True,
+             {'subject': 'Mạng máy tính', 'semester': 'HK2 2024-2025', 'current_grade': 5.5,
+              'review_data': {'grade_reviewer_1': 6.5, 'grade_reviewer_2': 6.5, 'final_grade': 6.5, 'review_notes': 'Đã cộng điểm bài thi.'}}),
+            ('Phúc khảo điểm thi', 'Từ chối', 'Từ chối', True,
+             {'subject': 'Xác suất thống kê', 'semester': 'HK2 2024-2025', 'current_grade': 4.5, 'reason': 'Xin rà soát lại phần bài tập lớn.'}),
+            ('Phúc khảo điểm thi', 'Đã xử lý', 'Đã xử lý', True,
+             {'subject': 'Hệ điều hành', 'semester': 'HK2 2024-2025', 'current_grade': 6.0,
+              'review_data': {'grade_reviewer_1': 7.5, 'grade_reviewer_2': 7.5, 'final_grade': 7.5, 'review_notes': 'Đã chấm lại, tăng 1.5 điểm.'}}),
+            ('Phúc khảo điểm thi', 'Đã xử lý', 'Đã xử lý', True,
+             {'subject': 'Trí tuệ nhân tạo', 'semester': 'HK2 2024-2025', 'current_grade': 7.0,
+              'review_data': {'grade_reviewer_1': 7.0, 'grade_reviewer_2': 7.0, 'final_grade': 7.0, 'review_notes': 'Giữ nguyên điểm ban đầu.'}}),
             ('Phúc khảo điểm thi', 'Đã xử lý', 'Đã xử lý', True,
              {'subject': 'Nhập môn Công nghệ phần mềm', 'semester': 'HK2 2024-2025', 'current_grade': 6.5,
               'review_data': {'grade_reviewer_1': 8.0, 'grade_reviewer_2': 8.0, 'final_grade': 8.0, 'review_notes': 'Cập nhật điểm mới: 8.0.'}}),
             ('Giấy xác nhận sinh viên', 'Đã duyệt', 'Đã duyệt — Có kết quả', True,
              {'purpose': 'Tạm hoãn NVQS', 'result_preference': 'Bản điện tử'}),
-            # 20: Tu choi
+            ('Giấy xác nhận sinh viên', 'Đã xử lý', 'Đã xử lý', True,
+             {'purpose': 'Visa', 'result_preference': 'Cả hai'}),
+            ('Giấy xác nhận sinh viên', 'Từ chối', 'Từ chối', True,
+             {'purpose': 'Khác', 'result_preference': 'Bản cứng'}),
+            ('Giấy giới thiệu thực tập', 'Đã xử lý', 'Đã xử lý', True,
+             {'company_name': 'Viettel Digital', 'result_preference': 'Bản cứng'}),
+            ('Bảo lưu kết quả học tập', 'Đã hủy', 'Đã hủy', False,
+             {'semester': 'HK1 2025-2026', 'gpa': 2.85, 'reason': 'Bảo lưu vì lý do sức khỏe.'}),
             ('Miễn giảm học phí', 'Từ chối', 'Từ chối', True,
              {'beneficiary_type': 'Sinh viên thuộc hộ nghèo', 'exemption_semester': 'HK1 2025-2026'}),
+            ('Hoàn trả học phí', 'Đã hủy', 'Đã hủy', False,
+             {'amount': 3500000, 'refund_reason': 'Đóng thừa học phí', 'refund_semester': 'HK1 2025-2026',
+              'cancel_reason': TUITION_SAMPLE_CANCEL_REASON}),
         ]
 
         created_count = 0
@@ -451,7 +452,7 @@ class Command(BaseCommand):
         demo_requests = Request.objects.filter(request_code__startswith='DEMO-').select_related('procedure_type')
 
         for req in demo_requests.filter(procedure_type__name__in=TUITION_PROCEDURE_NAMES).exclude(
-            status__in=('Đã xử lý', 'Từ chối', 'Đã hủy'),
+            status__in=CLOSED_DEMO_STATUSES,
         ):
             form_data = dict(req.form_data or {})
             form_data['cancel_reason'] = TUITION_SAMPLE_CANCEL_REASON
@@ -464,6 +465,29 @@ class Command(BaseCommand):
                 request=req, performed_by=None, action='cancel', note=TUITION_SAMPLE_CANCEL_REASON,
                 status_before=status_before, status_after='Đã hủy',
             )
+
+        # BUG_0002: Dam bao moi sinh vien chi co toi da 1 don DEMO-* dang mo tren moi loai thu tuc
+        seen_open_keys = set()
+        open_demo_qs = (
+            demo_requests.exclude(status__in=CLOSED_DEMO_STATUSES)
+            .order_by('-request_id')
+        )
+        for req in open_demo_qs:
+            key = (req.user_id, req.procedure_type_id)
+            if key in seen_open_keys:
+                form_data = dict(req.form_data or {})
+                form_data['cancel_reason'] = DUPLICATE_SAMPLE_CANCEL_REASON
+                status_before = req.internal_status
+                req.form_data = form_data
+                req.status = 'Đã hủy'
+                req.internal_status = 'Đã hủy'
+                req.save(update_fields=['form_data', 'status', 'internal_status', 'updated_at'])
+                StateAuditLog.objects.create(
+                    request=req, performed_by=None, action='cancel', note=DUPLICATE_SAMPLE_CANCEL_REASON,
+                    status_before=status_before, status_after='Đã hủy',
+                )
+            else:
+                seen_open_keys.add(key)
 
         for req in demo_requests.filter(assigned_staff_id__in=demo_ids):
             active_dept_id = req.transferred_to_dept_id or req.procedure_type.department_id
