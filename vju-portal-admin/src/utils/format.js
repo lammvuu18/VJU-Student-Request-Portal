@@ -111,7 +111,7 @@ export const FIELD_LABELS = {
   internship_from: 'Thực tập từ ngày',
   internship_to: 'Thực tập đến ngày',
   course_name: 'Học phần thực tập',
-  reason: 'Lý do bảo lưu',
+  reason: 'Lý do',
   semester: 'Học kỳ bảo lưu',
   semester_count: 'Số kỳ bảo lưu',
   gpa: 'Điểm GPA tích lũy',

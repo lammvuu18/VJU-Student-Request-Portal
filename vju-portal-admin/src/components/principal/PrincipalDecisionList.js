@@ -193,13 +193,13 @@ function PrincipalDecisionList() {
   const filteredDecisions = decisionsList.filter((d) => {
     if (filterStatus && filterStatus !== 'Tất cả' && d.status !== filterStatus) return false;
     if (filterDept && filterDept !== 'Tất cả' && d.department !== filterDept) return false;
-    if (searchTerm) {
-      const q = searchTerm.toLowerCase();
+    const q = searchTerm.trim().toLowerCase();
+    if (q) {
       return (
-        d.code.toLowerCase().includes(q) ||
-        d.procedure.toLowerCase().includes(q) ||
-        d.student.toLowerCase().includes(q) ||
-        d.department.toLowerCase().includes(q)
+        (d.code || '').toLowerCase().includes(q) ||
+        (d.procedure || '').toLowerCase().includes(q) ||
+        (d.student || '').toLowerCase().includes(q) ||
+        (d.department || '').toLowerCase().includes(q)
       );
     }
     return true;

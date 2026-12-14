@@ -884,3 +884,32 @@ class Module1TestCase(TestCase):
         self.assertEqual(res.status_code, 200)
         ordered_ids = [item["request_id"] for item in res.json()["data"]]
         self.assertEqual(ordered_ids, [r2, r3, r1])
+
+    def test_1_5_9_fee_request_no_premature_dept_head_notif_and_inbox_keyword(self):
+        """Đơn có lệ phí (Chờ thanh toán) chưa báo Trưởng phòng; inbox hỗ trợ tìm theo keyword."""
+        # 1. Nộp đơn Phúc khảo (có lệ phí -> Chờ thanh toán): chưa gửi thông báo 'Có đơn mới chờ phân công' cho TP
+        fee_res = self.submit_request(
+            user=self.sv_a,
+            type_id=3,
+            form_data={"subject": "Giải tích 1", "semester": "HK1 2025-2026", "current_grade": 5.5},
+        )
+        self.assertEqual(fee_res.status_code, 201)
+        fee_req_id = fee_res.json()["data"]["request_id"]
+        self.assertFalse(
+            Notification.objects.filter(
+                request_id=fee_req_id,
+                title__icontains="Có đơn mới chờ phân công",
+            ).exists()
+        )
+
+        # 2. Nộp đơn miễn phí (Giấy XN SV) và tìm kiếm bằng keyword (có khoảng trắng thừa)
+        free_res = self.submit_request(user=self.sv_a, type_id=1)
+        self.assertEqual(free_res.status_code, 201)
+        free_code = free_res.json()["data"]["request_code"]
+        search_res = self.client.get(
+            f"/api/staff/inbox?scope=all&keyword= {free_code} ",
+            **self.auth(self.tp_pctsv),
+        )
+        self.assertEqual(search_res.status_code, 200)
+        codes = [item["request_code"] for item in search_res.json()["data"]]
+        self.assertEqual(codes, [free_code])

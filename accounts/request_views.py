@@ -657,18 +657,21 @@ def _student_create_request(request):
             message=f"Đơn đã được tiếp nhận ({req_obj.request_code} - {procedure.name}).",
         )
 
-        dept_heads = User.objects.filter(
-            department=procedure.department,
-            role="dept_head",
-            account_status="active",
-        )
-        for head in dept_heads:
-            Notification.objects.create(
-                user=head,
-                request=req_obj,
-                title="Có đơn mới chờ phân công",
-                message=f"Có đơn mới chờ phân công: {req_obj.request_code} ({procedure.name}).",
+        # Chỉ gửi thông báo cho Trưởng phòng khi đơn đã vào trạng thái "Chờ phân công".
+        # Đơn có lệ phí đang "Chờ thanh toán" sẽ gửi thông báo cho Trưởng phòng sau khi thanh toán thành công (payment_service.py).
+        if not procedure.is_fee_required:
+            dept_heads = User.objects.filter(
+                department=procedure.department,
+                role="dept_head",
+                account_status="active",
             )
+            for head in dept_heads:
+                Notification.objects.create(
+                    user=head,
+                    request=req_obj,
+                    title="Có đơn mới chờ phân công",
+                    message=f"Có đơn mới chờ phân công: {req_obj.request_code} ({procedure.name}).",
+                )
 
     if procedure.is_fee_required:
         payment_deadline = now + timedelta(hours=24)

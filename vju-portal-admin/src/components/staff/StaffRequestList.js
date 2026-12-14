@@ -58,11 +58,11 @@ function StaffRequestList() {
       const since = Date.now() - TIME_RANGE_DAYS[filterTimeRange] * 86400000;
       if (new Date(r.createdAt).getTime() < since) return false;
     }
-    if (searchTerm.trim()) {
-      const q = searchTerm.toLowerCase();
+    const q = searchTerm.trim().toLowerCase();
+    if (q) {
       const match =
-        r.code.toLowerCase().includes(q) ||
-        r.procedure.toLowerCase().includes(q) ||
+        (r.code || '').toLowerCase().includes(q) ||
+        (r.procedure || '').toLowerCase().includes(q) ||
         (r.student || '').toLowerCase().includes(q) ||
         (r.mssv || '').toLowerCase().includes(q) ||
         r.status.toLowerCase().includes(q);

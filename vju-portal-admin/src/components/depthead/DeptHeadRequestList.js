@@ -151,11 +151,11 @@ function DeptHeadRequestList() {
     }
     if (filterStatus && r.status !== filterStatus) return false;
     if (filterProcedure && r.procedure !== filterProcedure) return false;
-    if (searchTerm) {
-      const q = searchTerm.toLowerCase();
+    const q = searchTerm.trim().toLowerCase();
+    if (q) {
       return (
-        r.code.toLowerCase().includes(q) ||
-        r.procedure.toLowerCase().includes(q) ||
+        (r.code || '').toLowerCase().includes(q) ||
+        (r.procedure || '').toLowerCase().includes(q) ||
         (r.student || '').toLowerCase().includes(q) ||
         (r.mssv || '').toLowerCase().includes(q) ||
         (r.assignee && r.assignee.toLowerCase().includes(q))

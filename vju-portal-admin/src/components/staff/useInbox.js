@@ -100,9 +100,23 @@ export function useInbox(scope = 'open') {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.staff.getInbox({ limit: 100, scope });
-      setItems((res.data || []).map(mapInboxItem));
-      setSummary(res.summary || { total_pending: 0, overdue: 0, due_today: 0 });
+      const firstPage = await api.staff.getInbox({ page: 1, limit: 100, scope });
+      let allRows = Array.isArray(firstPage?.data) ? [...firstPage.data] : [];
+      const totalPages = Math.min(firstPage?.pagination?.total_pages || 1, 10);
+      if (totalPages > 1) {
+        const extraPromises = [];
+        for (let p = 2; p <= totalPages; p += 1) {
+          extraPromises.push(api.staff.getInbox({ page: p, limit: 100, scope }));
+        }
+        const extraPages = await Promise.all(extraPromises);
+        extraPages.forEach((pg) => {
+          if (Array.isArray(pg?.data)) {
+            allRows = allRows.concat(pg.data);
+          }
+        });
+      }
+      setItems(allRows.map(mapInboxItem));
+      setSummary(firstPage.summary || { total_pending: 0, overdue: 0, due_today: 0 });
       setError('');
     } catch (err) {
       setError(err.message || 'Không tải được hộp thư.');

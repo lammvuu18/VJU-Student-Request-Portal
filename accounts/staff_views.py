@@ -151,6 +151,17 @@ def staff_inbox_view(request):
             return _json_error("INVALID_PARAM", "to_date phải có định dạng YYYY-MM-DD.", status=400)
         filtered_qs = filtered_qs.filter(created_at__date__lte=parsed_to)
 
+    keyword_param = (request.GET.get("keyword") or request.GET.get("search") or "").strip()
+    if keyword_param:
+        filtered_qs = filtered_qs.filter(
+            Q(request_code__icontains=keyword_param)
+            | Q(procedure_type__name__icontains=keyword_param)
+            | Q(user__full_name__icontains=keyword_param)
+            | Q(user__student_registry__full_name__icontains=keyword_param)
+            | Q(user__student_registry__mssv__icontains=keyword_param)
+            | Q(assigned_staff__full_name__icontains=keyword_param)
+        )
+
     sort_param = request.GET.get("sort", "").strip().lower()
     if sort_param == "oldest":
         filtered_qs = filtered_qs.order_by("created_at", "request_id")
